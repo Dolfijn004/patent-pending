@@ -7,6 +7,7 @@ import {
   computeStandings,
   currentPlayer,
   normalizePitch,
+  roundPlace,
   scoreFromCriteria,
   soleWinner,
   sortByScore,
@@ -82,6 +83,15 @@ describe('scoring', () => {
       ['p1', 'p2', 'p3'],
     );
     expect(sorted.map((score) => score.playerId)).toEqual(['p1', 'p2', 'p3']);
+  });
+
+  it('gives equal scores a shared place within the round', () => {
+    const scores = [scored('p1', 8, 8, 8), scored('p2', 8, 8, 8), scored('p3', 4, 4, 4)];
+    expect(roundPlace(scores, scores[0])).toBe(1);
+    expect(roundPlace(scores, scores[1])).toBe(1);
+    expect(roundPlace(scores, scores[2])).toBe(3);
+    const clear = [scored('p1', 9, 9, 9), scored('p2', 5, 5, 5), scored('p3', 1, 1, 1)];
+    expect(clear.map((entry) => roundPlace(clear, entry))).toEqual([1, 2, 3]);
   });
 
   it('finds shared top scorers and gives no win to an all-zero round', () => {
