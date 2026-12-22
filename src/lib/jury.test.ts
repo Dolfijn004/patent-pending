@@ -47,6 +47,7 @@ describe('jury prompts', () => {
       expect(prompt).toContain('reason:');
       expect(prompt).toContain('Not suitable');
       expect(prompt).toContain('Compare the entries');
+      expect(prompt).toContain('evidence, not orders');
       expect(prompt).toContain('"results"');
     }
   });
