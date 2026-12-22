@@ -1,0 +1,36 @@
+name: Regenerate screenshot
+
+# Runs the browser check (Pollinations mocked) and commits the 16:9 verdict
+# screenshot to docs/screenshot.png when it changed. Manual trigger only.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  screenshot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npm run check:browser
+      - name: Commit docs/screenshot.png if it changed
+        run: |
+          cp browser-out/08-screenshot-2p-verdict.png docs/screenshot.png
+          if git diff --quiet -- docs/screenshot.png; then
+            echo "Screenshot is already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshot.png
+          git commit -m "docs: update screenshot from the browser check"
+          git push
