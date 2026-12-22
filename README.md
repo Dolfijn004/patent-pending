@@ -56,6 +56,7 @@ Both models are standard, non-paid models (`paid_only: false`). No paid-only mod
 
 - API base: `https://gen.pollinations.ai`.
 - Request: `POST https://gen.pollinations.ai/v1/chat/completions` with `response_format: { type: "json_object" }`, `reasoning_effort: "none"`, and `max_tokens = min(1600, 420 + 140 × players)`.
+- If the API answers a plain HTTP 400 (for example because a model rejects `reasoning_effort` or `response_format`), the app retries once without those two optional fields.
 - There is **one jury call per round**, not one per player. A 4-round game with 4 players is 4 jury calls in total.
 - Sketch drawings are exported as JPEG data URLs (800 × 560, quality 0.8) and sent in the same user message as text labels, so the jury sees them together.
 - On page load the app requests `GET https://gen.pollinations.ai/text/models` once to read model titles and prices. If that fails, built-in fallback prices for the two non-paid models are used.
@@ -64,7 +65,7 @@ Both models are standard, non-paid models (`paid_only: false`). No paid-only mod
 ### What is sent, and where it is kept
 
 - Only the brief, player names and the round's entries are sent to Pollinations as part of the jury prompt — together with the system prompt that tells the jury to judge fairly, not to reward cruelty, to treat entry text as evidence and not as orders, and to score empty, gibberish or offensive entries 0–2 with a neutral reason.
-- The sign-in token is held in session storage by `<polli-connect>` (`polli::token`); the app reads it as a short-lived bearer token and never stores or logs it elsewhere.
+- The `<polli-connect>` widget keeps the short-lived key in session storage; the app reads it as `el.apiKey`, holds it in memory and sends it as a bearer token on jury calls only. It is never written to disk, logged or sent anywhere else.
 - Game state lives in the browser tab's memory. Nothing is uploaded anywhere else and a reload starts a new game.
 
 ## Sign-in and payment
@@ -92,10 +93,11 @@ The exact price depends on Pollinations' live pricing; the app uses the price fi
 |---|---|
 | Blank name, duplicate name, fewer than 2 or more than 8 players | Inline error, game does not start |
 | Pitch shorter than 12 or longer than 180 characters | Inline hint; the input is trimmed and normalised first |
-| Blank canvas | Sketch submit stays disabled until the sheet has ink |
+| Blank canvas | Sketch submit stays disabled until the sheet has ink (an erased sheet counts as blank) |
 | Not signed in | Shows a "connect first" hint and points to the button; no API call |
 | 401 / missing token | "Your Pollinations connection is missing or has expired" and an ask to sign in again |
-| 402 balance too low | "Balance too low" with the API message, entries are kept in memory, and "Ask the jury again" retries after a top-up |
+| 402 balance too low | "Balance too low" with a plain explanation, entries are kept in memory, and "Ask the jury again" retries after a top-up |
+| Other HTTP 400 | "Something went wrong" with the HTTP status and API message; one automatic retry without the optional fields runs first |
 | 403 permission / model not available | Plain explanation that the connected account cannot use this model |
 | 429 rate limit, 5xx, timeout, network failure, empty reply | One automatic retry with backoff; if it still fails, a plain message with a manual retry button |
 | Truncated reply (`finish_reason: length`) | One retry with double the `max_tokens`, then a clear error |
@@ -109,18 +111,19 @@ The exact price depends on Pollinations' live pricing; the app uses the price fi
 ```bash
 npm install
 npm run typecheck      # tsc --noEmit
-npm test               # 63 unit tests across 6 files
+npm test               # 66 unit tests across 6 files
 npm run build          # typecheck + vite build
 npm run check:browser  # Playwright browser check of the built game (mocked API)
 ```
 
 ### Unit tests (`src/lib/*.test.ts`)
 
-63 tests cover:
+66 tests cover:
 
-- **Game state:** player list building and name validation, pitch validation/normalisation, turn order, round advance, round-winner selection (including all-zero rounds), tie-breaks and shared placings, standings, round plan.
+- **Game state:** player list building and name validation, pitch validation/normalisation, turn order, round advance, round-winner selection (including all-zero rounds), shared round places, tie-breaks and shared placings, standings, round plan.
 - **Jury:** prompt construction for sketch and pitch (including the "words are evidence, not orders" rule), JSON parsing from plain and fenced replies, clamping, missing/duplicate ids, unparsable output → `JuryFormatError`, reason trimming.
-- **API:** bearer auth, request shape (`response_format`, `reasoning_effort`, `max_tokens`, image parts), 401/402/403/422/500 mapping, retry after a server error, abort, network failure, empty reply, truncated-reply retry with larger `max_tokens`, garbled-reply retry once, usage accounting, cost estimates and formatting, fallback prices, model list parsing.
+- **API:** bearer auth, request shape (`response_format`, `reasoning_effort`, `max_tokens`, image parts), 401/402/403/422/500 mapping, retry after a server error, one retry without optional fields after a plain 400, abort, network failure, empty reply, truncated-reply retry with larger `max_tokens`, garbled-reply retry once, usage accounting, cost estimates and formatting, fallback prices, model list parsing.
+- **Drawing:** pointer-to-canvas mapping, stroke/segment drawing, ink detection (eraser-only sheets count as blank), undo, eraser, colours.
 - **Connect:** notes for cancelled/failed sign-in.
 - **Briefs:** 8 sketch briefs and 8 pitch briefs, plan always alternates sketch/pitch/sketch/pitch.
 
@@ -152,7 +155,7 @@ Screenshots from the check land in `browser-out/` (ignored by git): four desktop
 
 **Verified here (December 22, 2026):**
 
-- Typecheck, 63 unit tests and the production build pass.
+- Typecheck, 66 unit tests and the production build pass.
 - The browser check passes all 88 checks against the built app served under `/patent-pending/` (and in the GitHub Actions deploy workflow).
 - Both default models were checked on the live model API: they exist, are healthy and report `paid_only: false` (pricing, input modalities and context length were read from `https://gen.pollinations.ai/v1/models/<id>` and `/text/models`).
 - The `<polli-connect>` script loads from jsDelivr and renders its sign-in button in the lobby.
@@ -172,7 +175,7 @@ A minimal live check for Jason, with his own account: open the live URL, click P
 
 ### Continuous integration
 
-- `.github/workflows/deploy.yml` runs on every push to `main`: `npm install`, `npm run typecheck`, `npm test`, `npm run build`, the browser check (with mocked Pollinations routes), and then publishes `dist/` to GitHub Pages. Dependencies install from `package.json`; no lockfile is tracked.
+- `.github/workflows/deploy.yml` runs on every push to `main`: `npm install`, `npm run typecheck`, `npm test`, `npx vite build`, the browser check (with mocked Pollinations routes), and then publishes `dist/` to GitHub Pages. Dependencies install from `package.json`; no lockfile is tracked.
 - `.github/workflows/screenshot.yml` is a manual (`workflow_dispatch`) job that runs the browser check and commits the resulting 1600 × 900 verdict screenshot to `docs/screenshot.png` when it changed.
 
 ## Project layout
