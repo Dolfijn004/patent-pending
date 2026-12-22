@@ -192,6 +192,32 @@ describe('chatCompletion transport', () => {
     expect(calls[1].body?.max_tokens).toBe(1000);
   });
 
+  it('retries a plain 400 once without the optional parameters', async () => {
+    const { impl, calls } = recordingFetch((_call, index) =>
+      index === 0
+        ? jsonResponse(400, { error: { message: 'reasoning_effort is not supported for this model' } })
+        : completion(GOOD_REPLY),
+    );
+    const result = await chatCompletion({
+      apiKey: KEY,
+      model: PITCH_MODEL,
+      messages: MESSAGES,
+      maxTokens: 700,
+      reasoningEffort: 'none',
+      responseFormat: 'json_object',
+      fetchImpl: impl,
+    });
+    expect(calls).toHaveLength(2);
+    expect(calls[0].body).toMatchObject({
+      reasoning_effort: 'none',
+      response_format: { type: 'json_object' },
+    });
+    expect(calls[1].body?.reasoning_effort).toBeUndefined();
+    expect(calls[1].body?.response_format).toBeUndefined();
+    expect(calls[1].body?.max_tokens).toBe(700);
+    expect(result.content).toBe(GOOD_REPLY);
+  });
+
   it('retries a finish_reason "length" reply with a bigger budget', async () => {
     const { impl, calls } = recordingFetch((_call, index) =>
       index === 0
