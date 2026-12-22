@@ -210,6 +210,13 @@ export function topScorers(scores: readonly ScoredEntry[]): string[] {
   return scores.filter((entry) => entry.score === best).map((entry) => entry.playerId);
 }
 
+/** Shared 1-based place within one round: 1 plus the number of entries with a higher score. */
+export function roundPlace(scores: readonly ScoredEntry[], entry: ScoredEntry): number {
+  let better = 0;
+  for (const other of scores) if (other.score > entry.score) better += 1;
+  return 1 + better;
+}
+
 /**
  * Final standings: sum of round points. Equal totals are broken by round wins
  * (being top scorer of a round). If total and round wins are both equal, the
