@@ -200,12 +200,14 @@ const MAX_TOKEN_CAP = 4_000;
  * Retries once on rate limits, server errors, network failures, timeouts, empty
  * replies, and replies cut short by the token budget. A truncated reply is
  * retried with a larger max_tokens, so the retry body is never byte-identical
- * to the one that failed.
+ * to the one that failed. A plain HTTP 400 is retried once without the optional
+ * reasoning_effort / response_format fields, in case a model rejects them.
  */
 export async function chatCompletion(request: ChatRequest): Promise<ChatResult> {
   const doFetch = request.fetchImpl ?? fetch;
   const timeoutMs = request.timeoutMs ?? REQUEST_TIMEOUT_MS;
   let maxTokens = request.maxTokens;
+  let optionalParams = true;
 
   const buildPayload = (): Record<string, unknown> => {
     const payload: Record<string, unknown> = {
@@ -213,8 +215,8 @@ export async function chatCompletion(request: ChatRequest): Promise<ChatResult> 
       messages: request.messages,
     };
     if (maxTokens !== undefined) payload.max_tokens = maxTokens;
-    if (request.reasoningEffort !== undefined) payload.reasoning_effort = request.reasoningEffort;
-    if (request.responseFormat !== undefined) payload.response_format = { type: request.responseFormat };
+    if (optionalParams && request.reasoningEffort !== undefined) payload.reasoning_effort = request.reasoningEffort;
+    if (optionalParams && request.responseFormat !== undefined) payload.response_format = { type: request.responseFormat };
     return payload;
   };
 
@@ -261,6 +263,13 @@ export async function chatCompletion(request: ChatRequest): Promise<ChatResult> 
     if (!response.ok) {
       const text = await response.text().catch(() => '');
       const mapped = mapHttpError(response.status, parseApiMessage(text));
+      const hasOptional =
+        request.reasoningEffort !== undefined || request.responseFormat !== undefined;
+      if (response.status === 400 && optionalParams && hasOptional && mapped.kind === 'unknown' && attempt === 0) {
+        optionalParams = false;
+        await sleep(400);
+        continue;
+      }
       if (mapped.retryable && attempt === 0) {
         lastError = mapped;
         if (mapped.kind === 'truncated') growBudget();
