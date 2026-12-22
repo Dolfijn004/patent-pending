@@ -314,7 +314,7 @@ export default function App() {
           />
         </a>
         <p className="footer-note">
-          No accounts, no game server. The browser talks only to Pollinations, and the AI jury is
+          No sign-ups, no game server. The browser talks only to Pollinations, and the AI jury is
           paid from your own balance.
         </p>
       </footer>
