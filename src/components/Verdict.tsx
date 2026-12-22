@@ -7,6 +7,7 @@ import {
 } from '../lib/api';
 import {
   ROUND_KIND_LABEL,
+  roundPlace,
   sortByScore,
   topScorers,
   type Brief,
@@ -82,10 +83,11 @@ export function Verdict({ plan, roundIndex, record, players, models, onNext, onQ
       </header>
 
       <ol className={`verdict-grid count-${ordered.length}`}>
-        {ordered.map((score, index) => {
+        {ordered.map((score) => {
           const player = playerById.get(score.playerId);
           const entry = entryById.get(score.playerId);
           const isTop = top.includes(score.playerId);
+          const place = roundPlace(record.scores, score);
           return (
             <li
               key={score.playerId}
@@ -93,8 +95,8 @@ export function Verdict({ plan, roundIndex, record, players, models, onNext, onQ
               data-testid={`verdict-card-${score.playerId}`}
             >
               <header className="verdict-card-head">
-                <span className="rank-badge" aria-label={`Place ${index + 1}`}>
-                  #{index + 1}
+                <span className="rank-badge" aria-label={`Place ${place}`}>
+                  #{place}
                 </span>
                 <h3 className="verdict-player">{player?.name ?? score.playerId}</h3>
                 {isTop ? <span className="ribbon">Top of the round</span> : null}
