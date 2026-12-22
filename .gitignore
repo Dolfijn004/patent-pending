@@ -3,3 +3,5 @@ dist
 browser-out
 *.local
 .DS_Store
+# Dependencies install from package.json; no lockfile is tracked.
+package-lock.json
