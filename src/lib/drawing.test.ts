@@ -143,6 +143,16 @@ describe('stroke model', () => {
     expect(hasInk([createStroke('#000', 4, { x: 1, y: 1 })])).toBe(true);
   });
 
+  it('ignores eraser-only strokes when deciding whether the sheet has ink', () => {
+    const erased: Stroke = {
+      color: PAPER_COLOR,
+      size: ERASER_SIZE,
+      points: [{ x: 4, y: 4 }, { x: 50, y: 50 }],
+    };
+    expect(hasInk([erased])).toBe(false);
+    expect(hasInk([createStroke('#1f1b16', 9, { x: 2, y: 2 }), erased])).toBe(true);
+  });
+
   it('undoes the last stroke without changing the old list', () => {
     const first = createStroke('#000', 4, { x: 1, y: 1 });
     const second = createStroke('#000', 4, { x: 2, y: 2 });

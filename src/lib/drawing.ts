@@ -112,9 +112,12 @@ export function drawStrokes(
   for (const stroke of strokes) drawStroke(ctx, stroke);
 }
 
-/** A sheet is blank until it has at least one stroke with an actual point. */
+/**
+ * A sheet is blank until it has at least one ink stroke with an actual point.
+ * Eraser strokes paint the paper colour, so erasing everything leaves no ink.
+ */
 export function hasInk(strokes: readonly Stroke[]): boolean {
-  return strokes.some((stroke) => stroke.points.length > 0);
+  return strokes.some((stroke) => stroke.points.length > 0 && stroke.color !== PAPER_COLOR);
 }
 
 /** Undo removes the last stroke. Returns a new list; the input is not changed. */
