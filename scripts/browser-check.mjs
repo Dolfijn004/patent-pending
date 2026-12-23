@@ -359,6 +359,41 @@ async function stroke(page, points) {
   await page.mouse.up();
 }
 
+/** Drags across the canvas using fractions of its width and height. */
+async function dragOnCanvas(page, fx0, fy0, fx1, fy1) {
+  const box = await canvasBox(page);
+  const x0 = box.x + box.width * fx0;
+  const y0 = box.y + box.height * fy0;
+  const x1 = box.x + box.width * fx1;
+  const y1 = box.y + box.height * fy1;
+  await page.mouse.move(x0, y0);
+  await page.mouse.down();
+  await page.mouse.move((x0 + x1) / 2, (y0 + y1) / 2, { steps: 3 });
+  await page.mouse.move(x1, y1, { steps: 3 });
+  await page.mouse.up();
+}
+
+async function clickCanvasAt(page, fx, fy) {
+  const box = await canvasBox(page);
+  await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
+}
+
+/** Reads one canvas pixel (fractions of width and height) as a lower-case hex colour. */
+async function canvasPixel(page, fx, fy) {
+  return page.evaluate(([px, py]) => {
+    const canvas = document.querySelector('[data-testid="draw-canvas"]');
+    const ctx = canvas.getContext('2d');
+    const x = Math.min(canvas.width - 1, Math.max(0, Math.floor(px * canvas.width)));
+    const y = Math.min(canvas.height - 1, Math.max(0, Math.floor(py * canvas.height)));
+    const data = ctx.getImageData(x, y, 1, 1).data;
+    return `#${[data[0], data[1], data[2]].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+  }, [fx, fy]);
+}
+
+async function isPressed(page, name) {
+  return (await page.getByRole('button', { name, exact: true }).getAttribute('aria-pressed')) === 'true';
+}
+
 /** Draws a wobbly robot on the sheet. variant 1 adds a hat. */
 async function drawRobot(page, variant = 0) {
   const box = await canvasBox(page);
@@ -585,6 +620,141 @@ async function main() {
     await page.getByRole('button', { name: 'Clear' }).click();
     check('clear empties the sheet', await page.getByTestId('submit-entry').isDisabled());
 
+    console.log('\n[2a] Drawing toolbar, shapes, fill, redo and shortcuts');
+    check(
+      'tool buttons show their shortcut in the tooltip',
+      (await page.getByRole('button', { name: 'Rectangle', exact: true }).getAttribute('title')).includes('(R)') &&
+        (await page.getByRole('button', { name: 'Fill bucket', exact: true }).getAttribute('title')).includes('(F)') &&
+        (await page.getByRole('button', { name: 'Circle', exact: true }).getAttribute('title')).includes('(C)') &&
+        (await page.getByRole('button', { name: 'Eyedropper', exact: true }).getAttribute('title')).includes('(I)') &&
+        (await page.getByRole('button', { name: 'Undo', exact: true }).getAttribute('title')).includes('Ctrl+Z') &&
+        (await page.getByRole('button', { name: 'Redo', exact: true }).getAttribute('title')).includes('Ctrl+Y') &&
+        (await page.getByRole('button', { name: 'Clear', exact: true }).getAttribute('title')).includes('Shift+C') &&
+        (await page.getByRole('button', { name: 'Swap colours', exact: true }).getAttribute('title')).includes('(S)'),
+    );
+    const toolKeys = [
+      ['b', 'Brush'],
+      ['e', 'Eraser'],
+      ['f', 'Fill bucket'],
+      ['l', 'Line'],
+      ['r', 'Rectangle'],
+      ['c', 'Circle'],
+      ['t', 'Triangle'],
+      ['i', 'Eyedropper'],
+    ];
+    const wrongTools = [];
+    for (const [key, label] of toolKeys) {
+      await page.keyboard.press(key);
+      if (!(await isPressed(page, label))) wrongTools.push(`${key} should pick ${label}`);
+    }
+    check('letter shortcuts pick every drawing tool', wrongTools.length === 0, wrongTools.join('; '));
+
+    // Solid shapes, filled in the chosen colour, with undo and both redo keys.
+    await page.keyboard.press('b');
+    await page.keyboard.press('Shift+F');
+    check('Shift+F switches shapes to solid', await isPressed(page, 'Solid shapes'));
+    await page.getByRole('button', { name: 'Pen colour: Mustard', exact: true }).click();
+    await page.keyboard.press('r');
+    await dragOnCanvas(page, 0.06, 0.12, 0.22, 0.34);
+    check('solid rectangle fills with the chosen colour', (await canvasPixel(page, 0.14, 0.23)) === '#e09b1f');
+    await page.keyboard.press('Control+z');
+    check('Ctrl+Z undoes the filled rectangle', (await canvasPixel(page, 0.14, 0.23)) === '#fffcf4');
+    await page.keyboard.press('Control+Shift+z');
+    check('Ctrl+Shift+Z redoes the filled rectangle', (await canvasPixel(page, 0.14, 0.23)) === '#e09b1f');
+
+    await page.getByRole('button', { name: 'Pen colour: Teal', exact: true }).click();
+    await page.keyboard.press('c');
+    await dragOnCanvas(page, 0.27, 0.12, 0.43, 0.34);
+    check('solid circle fills with Teal', (await canvasPixel(page, 0.35, 0.23)) === '#1e7a6d');
+    await page.keyboard.press('Control+z');
+    check('undo removes the circle', (await canvasPixel(page, 0.35, 0.23)) === '#fffcf4');
+    await page.keyboard.press('Control+y');
+    check('Ctrl+Y redoes the circle', (await canvasPixel(page, 0.35, 0.23)) === '#1e7a6d');
+
+    await page.getByRole('button', { name: 'Pen colour: Plum', exact: true }).click();
+    await page.keyboard.press('t');
+    await dragOnCanvas(page, 0.46, 0.12, 0.60, 0.34);
+    check('solid triangle fills with Plum', (await canvasPixel(page, 0.53, 0.28)) === '#7a3e8f');
+
+    // Outline line with the bold brush size.
+    await page.keyboard.press('Shift+F');
+    check('Shift+F switches shapes back to outline', await isPressed(page, 'Outline shapes'));
+    await page.getByRole('button', { name: 'Pen colour: Blueprint blue', exact: true }).click();
+    await page.getByRole('button', { name: 'Bold brush', exact: true }).click();
+    await page.keyboard.press('l');
+    await dragOnCanvas(page, 0.06, 0.42, 0.58, 0.42);
+    check('line uses the chosen colour and brush size', (await canvasPixel(page, 0.32, 0.42)) === '#21408f');
+
+    // Fill bucket inside an outlined rectangle, then check it does not leak.
+    await page.getByRole('button', { name: 'Pen colour: Ink', exact: true }).click();
+    await page.keyboard.press('r');
+    await dragOnCanvas(page, 0.06, 0.52, 0.24, 0.82);
+    await page.keyboard.press('f');
+    check('key F selects the fill bucket', await isPressed(page, 'Fill bucket'));
+    await page.getByRole('button', { name: 'Pen colour: Stamp red', exact: true }).click();
+    await clickCanvasAt(page, 0.15, 0.67);
+    check('fill bucket fills inside a closed outline', (await canvasPixel(page, 0.15, 0.67)) === '#d6492b');
+    check('fill bucket does not leak outside the outline', (await canvasPixel(page, 0.02, 0.67)) === '#fffcf4');
+
+    // Eyedropper picks a pixel colour and returns to the brush.
+    await page.getByRole('button', { name: 'Pen colour: Blueprint blue', exact: true }).click();
+    await page.keyboard.press('i');
+    await clickCanvasAt(page, 0.35, 0.23);
+    check(
+      'eyedropper picks the colour under the pointer and returns to brush',
+      (await isPressed(page, 'Pen colour: Teal')) && (await isPressed(page, 'Brush')),
+    );
+
+    // Two colours and S to swap them.
+    await page.getByRole('button', { name: 'Secondary colour', exact: true }).click();
+    await page.getByRole('button', { name: 'Pen colour: Plum', exact: true }).click();
+    await page.getByRole('button', { name: 'Primary colour', exact: true }).click();
+    await page.keyboard.press('s');
+    check('S swaps the primary colour with the secondary colour', await isPressed(page, 'Pen colour: Plum'));
+    await page.keyboard.press('s');
+    check('S swaps the colours back', await isPressed(page, 'Pen colour: Teal'));
+
+    // Custom colour from the native colour picker, then draw a dot with it.
+    await page.evaluate(() => {
+      const input = document.querySelector('[data-testid="custom-colour"]');
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(input, '#123456');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.getByRole('button', { name: 'Bold brush', exact: true }).click();
+    await clickCanvasAt(page, 0.75, 0.75);
+    check('custom colour picker sets the ink colour', (await canvasPixel(page, 0.75, 0.75)) === '#123456');
+
+    // Brush size with [ ], ] and the mouse wheel.
+    await page.getByRole('button', { name: 'Medium brush', exact: true }).click();
+    await page.keyboard.press(']');
+    check('] steps the brush size up', await isPressed(page, 'Bold brush'));
+    await page.keyboard.press('[');
+    check('[ steps the brush size down', await isPressed(page, 'Medium brush'));
+    const wheelBox = await canvasBox(page);
+    await page.mouse.move(wheelBox.x + wheelBox.width / 2, wheelBox.y + wheelBox.height * 0.9);
+    await page.mouse.wheel(0, -120);
+    check('mouse wheel up enlarges the brush', await isPressed(page, 'Bold brush'));
+    await page.mouse.wheel(0, 120);
+    check('mouse wheel down shrinks the brush', await isPressed(page, 'Medium brush'));
+
+    // Shift+C clears; undo brings the whole drawing (shapes, fill, line) back.
+    await page.keyboard.press('Shift+C');
+    check(
+      'Shift+C clears the sheet',
+      (await page.getByTestId('submit-entry').isDisabled()) && (await canvasPixel(page, 0.14, 0.23)) === '#fffcf4',
+    );
+    await page.keyboard.press('Control+z');
+    check(
+      'undo brings the cleared drawing back, including the freehand shapes',
+      !(await page.getByTestId('submit-entry').isDisabled()) &&
+        (await canvasPixel(page, 0.14, 0.23)) === '#e09b1f' &&
+        (await canvasPixel(page, 0.15, 0.67)) === '#d6492b',
+    );
+    await page.getByRole('button', { name: 'Pen colour: Ink', exact: true }).click();
+    await page.getByRole('button', { name: 'Medium brush', exact: true }).click();
+
     await drawRobot(page, 0);
     check('the sheet has ink again after drawing', !(await page.getByTestId('submit-entry').isDisabled()));
     await page.getByRole('button', { name: 'Pen colour: Blueprint blue' }).click();
@@ -805,6 +975,34 @@ async function main() {
     await expectNoOverflow(mobile, 'mobile sketch editor');
     const mobileCanvas = await mobile.locator('[data-testid="draw-canvas"]').boundingBox();
     check('mobile canvas fits the viewport width', Boolean(mobileCanvas && mobileCanvas.width <= 390 && mobileCanvas.width > 250), JSON.stringify(mobileCanvas));
+    check('mobile toolbar shows all eight tools', (await mobile.locator('.tool-tool').count()) === 8);
+    const touchToolBox = await mobile.getByTestId('tool-brush').boundingBox();
+    check('mobile tool buttons have touch-sized targets', Boolean(touchToolBox && touchToolBox.height >= 40 && touchToolBox.width >= 40), JSON.stringify(touchToolBox));
+    const touchCanvas = await mobile.locator('[data-testid="draw-canvas"]').boundingBox();
+    await mobile.locator('[data-testid="draw-canvas"]').scrollIntoViewIfNeeded();
+    await mobile.waitForTimeout(120);
+    const touchBox = await mobile.locator('[data-testid="draw-canvas"]').boundingBox();
+    if (touchCanvas && touchBox) {
+      const cdp = await mobileContext.newCDPSession(mobile);
+      const tx0 = touchBox.x + touchBox.width * 0.25;
+      const ty0 = touchBox.y + touchBox.height * 0.4;
+      const tx1 = touchBox.x + touchBox.width * 0.6;
+      const ty1 = touchBox.y + touchBox.height * 0.6;
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: tx0, y: ty0, id: 1 }] });
+      for (let step = 1; step <= 6; step += 1) {
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x: tx0 + ((tx1 - tx0) * step) / 6, y: ty0 + ((ty1 - ty0) * step) / 6, id: 1 }],
+        });
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      check('touch drawing unlocks submit on mobile', !(await mobile.getByTestId('submit-entry').isDisabled()));
+      await mobile.getByRole('button', { name: 'Undo', exact: true }).click();
+      check('a touch stroke can be undone', await mobile.getByTestId('submit-entry').isDisabled());
+      await cdp.detach();
+    } else {
+      check('touch drawing unlocks submit on mobile', false, 'canvas not visible');
+    }
     await drawRobot(mobile, 0);
     await screenshot(mobile, '06-mobile-sketch.png');
     await submitEntry(mobile);
