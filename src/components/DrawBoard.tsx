@@ -7,6 +7,7 @@ import {
   useState,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from 'react';
 import {
   BRUSH_SIZES,
@@ -15,15 +16,26 @@ import {
   ERASER_SIZE,
   INK_COLORS,
   PAPER_COLOR,
+  TOOLS,
+  clearStroke,
   createStroke,
   distance,
   drawSegment,
-  drawStroke,
   drawStrokes,
+  drawStroke,
+  fillStroke,
   hasInk,
+  isShapeTool,
+  isTypingTarget,
   pointerToCanvas,
+  resolveShortcut,
+  rgbToHex,
+  shapeStroke,
+  sizeByStep,
   undoStroke,
+  type ShortcutAction,
   type Stroke,
+  type ToolId,
 } from '../lib/drawing';
 
 export interface DrawBoardHandle {
@@ -38,12 +50,107 @@ interface DrawBoardProps {
 interface ActiveStroke {
   pointerId: number;
   stroke: Stroke;
+  mode: 'freehand' | 'shape';
+}
+
+type ColourSlot = 'primary' | 'secondary';
+
+const TOOL_LABEL: Record<ToolId, string> = {
+  brush: 'Brush',
+  eraser: 'Eraser',
+  fill: 'Fill',
+  line: 'Line',
+  rect: 'Rect',
+  ellipse: 'Circle',
+  triangle: 'Triangle',
+  eyedropper: 'Pick',
+};
+
+function Icon({ children }: { children: ReactNode }) {
+  return (
+    <svg
+      className="tool-icon"
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {children}
+    </svg>
+  );
+}
+
+function ToolIcon({ id }: { id: ToolId }) {
+  switch (id) {
+    case 'brush':
+      return (
+        <Icon>
+          <path d="M19 4l-8 8" />
+          <path d="M5 19c2.2 0 3.3-1 4-2.6.5-1.2 2.4-1.8 3.4-.8-1 1-1.6 2.9-2.8 3.4C8.6 19.7 7 20 5 19z" />
+        </Icon>
+      );
+    case 'eraser':
+      return (
+        <Icon>
+          <path d="M14 4l6 6-9 9H5l-2-2z" />
+          <path d="M9 9l6 6" />
+        </Icon>
+      );
+    case 'fill':
+      return (
+        <Icon>
+          <path d="M5 11l7-7 7 7-7 7z" />
+          <path d="M19 14c1.5 2 2 3 2 4a2 2 0 01-4 0c0-1 .5-2 2-4z" />
+        </Icon>
+      );
+    case 'line':
+      return (
+        <Icon>
+          <path d="M4 20L20 4" />
+        </Icon>
+      );
+    case 'rect':
+      return (
+        <Icon>
+          <rect x="4" y="5" width="16" height="14" rx="1" />
+        </Icon>
+      );
+    case 'ellipse':
+      return (
+        <Icon>
+          <circle cx="12" cy="12" r="8" />
+        </Icon>
+      );
+    case 'triangle':
+      return (
+        <Icon>
+          <path d="M12 4l9 16H3z" />
+        </Icon>
+      );
+    case 'eyedropper':
+      return (
+        <Icon>
+          <path d="M17 3a3 3 0 014 4l-3 3-4-4z" />
+          <path d="M14 6l4 4-9 9-4 1 1-4z" />
+        </Icon>
+      );
+  }
 }
 
 /**
- * A paper-coloured drawing sheet with pens, colours, brush sizes, eraser, undo
- * and clear. Pointer Events cover mouse, pen and touch. Strokes are kept as
- * vectors so undo can repaint the sheet cleanly.
+ * A paper-coloured drawing sheet with a full toolbar: brush, eraser, fill
+ * bucket, line, rectangle, ellipse, triangle, eyedropper, colours (palette,
+ * two wells and a custom picker), five brush sizes, outline/solid shapes,
+ * undo, redo and clear. Every action is stored as a stroke in one list, so
+ * undo, redo and the exported JPEG cover exactly what the player drew.
+ * Pointer Events cover mouse, pen and touch; keyboard shortcuts are listed in
+ * the button tooltips.
  */
 export const DrawBoard = forwardRef<DrawBoardHandle, DrawBoardProps>(function DrawBoard(
   { onInkChange },
@@ -51,30 +158,46 @@ export const DrawBoard = forwardRef<DrawBoardHandle, DrawBoardProps>(function Dr
 ) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const strokesRef = useRef<Stroke[]>([]);
+  const redoRef = useRef<Stroke[]>([]);
   const activeRef = useRef<ActiveStroke | null>(null);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
-  const [color, setColor] = useState(INK_COLORS[0].value);
-  const [size, setSize] = useState(BRUSH_SIZES[1].value);
-  const [tool, setTool] = useState<'pen' | 'eraser'>('pen');
+  const [redoCount, setRedoCount] = useState(0);
+  const [tool, setTool] = useState<ToolId>('brush');
+  const [colours, setColours] = useState<{ primary: string; secondary: string }>({
+    primary: INK_COLORS[0].value,
+    secondary: INK_COLORS[2].value,
+  });
+  const [activeSlot, setActiveSlot] = useState<ColourSlot>('primary');
+  const [size, setSize] = useState(9);
+  const [shapeFilled, setShapeFilled] = useState(false);
 
   useEffect(() => {
     const ctx = canvasRef.current?.getContext('2d');
     if (ctx) drawStrokes(ctx, [], CANVAS_WIDTH, CANVAS_HEIGHT);
   }, []);
 
+  const redraw = useCallback((next: readonly Stroke[]) => {
+    const ctx = canvasRef.current?.getContext('2d');
+    if (ctx) drawStrokes(ctx, next, CANVAS_WIDTH, CANVAS_HEIGHT);
+  }, []);
+
   const commit = useCallback(
-    (next: Stroke[]) => {
+    (next: Stroke[], options?: { keepRedo?: boolean }) => {
+      if (!options?.keepRedo) redoRef.current = [];
       strokesRef.current = next;
       setStrokes(next);
+      setRedoCount(redoRef.current.length);
       onInkChange?.(hasInk(next));
     },
     [onInkChange],
   );
 
-  const redraw = useCallback((next: Stroke[]) => {
-    const ctx = canvasRef.current?.getContext('2d');
-    if (ctx) drawStrokes(ctx, next, CANVAS_WIDTH, CANVAS_HEIGHT);
-  }, []);
+  const cancelActive = useCallback(() => {
+    const active = activeRef.current;
+    if (!active) return;
+    activeRef.current = null;
+    if (active.mode === 'shape') redraw(strokesRef.current);
+  }, [redraw]);
 
   useImperativeHandle(
     ref,
@@ -87,8 +210,128 @@ export const DrawBoard = forwardRef<DrawBoardHandle, DrawBoardProps>(function Dr
     [],
   );
 
+  const selectTool = useCallback(
+    (id: ToolId) => {
+      cancelActive();
+      setTool(id);
+    },
+    [cancelActive],
+  );
+
+  const undo = useCallback(() => {
+    cancelActive();
+    const current = strokesRef.current;
+    if (current.length === 0) return;
+    const last = current[current.length - 1];
+    const next = undoStroke(current);
+    redoRef.current = [...redoRef.current, last];
+    redraw(next);
+    commit(next, { keepRedo: true });
+  }, [cancelActive, commit, redraw]);
+
+  const redo = useCallback(() => {
+    cancelActive();
+    const stack = redoRef.current;
+    if (stack.length === 0) return;
+    const restored = stack[stack.length - 1];
+    redoRef.current = stack.slice(0, -1);
+    const next = [...strokesRef.current, restored];
+    redraw(next);
+    commit(next, { keepRedo: true });
+  }, [cancelActive, commit, redraw]);
+
+  const clear = useCallback(() => {
+    cancelActive();
+    if (!hasInk(strokesRef.current)) return;
+    const next = [...strokesRef.current, clearStroke()];
+    redraw(next);
+    commit(next);
+  }, [cancelActive, commit, redraw]);
+
+  const changeSize = useCallback((direction: 1 | -1) => {
+    setSize((current) => sizeByStep(current, direction));
+  }, []);
+
+  const swapColours = useCallback(() => {
+    setColours((current) => ({ primary: current.secondary, secondary: current.primary }));
+  }, []);
+
+  const chooseColour = useCallback(
+    (value: string) => {
+      if (activeSlot === 'primary') {
+        setColours((current) => ({ ...current, primary: value }));
+        setTool((current) => (current === 'eraser' ? 'brush' : current));
+      } else {
+        setColours((current) => ({ ...current, secondary: value }));
+      }
+    },
+    [activeSlot],
+  );
+
+  const runShortcut = useCallback(
+    (action: ShortcutAction) => {
+      switch (action.type) {
+        case 'tool':
+          selectTool(action.tool);
+          break;
+        case 'undo':
+          undo();
+          break;
+        case 'redo':
+          redo();
+          break;
+        case 'clear':
+          clear();
+          break;
+        case 'swap-colour':
+          swapColours();
+          break;
+        case 'toggle-fill':
+          setShapeFilled((current) => !current);
+          break;
+        case 'size':
+          changeSize(action.direction);
+          break;
+      }
+    },
+    [changeSize, clear, redo, selectTool, swapColours, undo],
+  );
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isTypingTarget(event.target as HTMLElement | null)) return;
+      const action = resolveShortcut({
+        key: event.key,
+        code: event.code,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+        shiftKey: event.shiftKey,
+        altKey: event.altKey,
+      });
+      if (!action) return;
+      event.preventDefault();
+      if (event.repeat && action.type !== 'size') return;
+      runShortcut(action);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [runShortcut]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      if (event.deltaY === 0) return;
+      changeSize(event.deltaY < 0 ? 1 : -1);
+    };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+  }, [changeSize]);
+
   const onPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if (activeRef.current) return;
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
@@ -99,13 +342,41 @@ export const DrawBoard = forwardRef<DrawBoardHandle, DrawBoardProps>(function Dr
       // Pointer capture is a nice-to-have for styluses that leave the sheet.
     }
     const point = pointerToCanvas(canvas.getBoundingClientRect(), canvas, event.clientX, event.clientY);
+
+    if (tool === 'eyedropper') {
+      const x = Math.min(CANVAS_WIDTH - 1, Math.max(0, Math.floor(point.x)));
+      const y = Math.min(CANVAS_HEIGHT - 1, Math.max(0, Math.floor(point.y)));
+      const pixel = ctx.getImageData(x, y, 1, 1).data;
+      const picked = pixel[3] < 8 ? PAPER_COLOR : rgbToHex(pixel[0], pixel[1], pixel[2]);
+      setActiveSlot('primary');
+      setColours((current) => ({ ...current, primary: picked }));
+      setTool('brush');
+      return;
+    }
+
+    if (tool === 'fill') {
+      const stroke = fillStroke(colours.primary, point);
+      const next = [...strokesRef.current, stroke];
+      redraw(next);
+      commit(next);
+      return;
+    }
+
+    if (isShapeTool(tool)) {
+      const stroke = shapeStroke(tool, colours.primary, size, point, shapeFilled);
+      activeRef.current = { pointerId: event.pointerId, stroke, mode: 'shape' };
+      redraw([...strokesRef.current, stroke]);
+      return;
+    }
+
     const stroke = createStroke(
-      tool === 'eraser' ? PAPER_COLOR : color,
+      tool === 'eraser' ? PAPER_COLOR : colours.primary,
       tool === 'eraser' ? ERASER_SIZE : size,
       point,
     );
-    activeRef.current = { pointerId: event.pointerId, stroke };
-    commit([...strokesRef.current, stroke]);
+    activeRef.current = { pointerId: event.pointerId, stroke, mode: 'freehand' };
+    const next = [...strokesRef.current, stroke];
+    commit(next);
     drawStroke(ctx, stroke);
   };
 
@@ -117,6 +388,11 @@ export const DrawBoard = forwardRef<DrawBoardHandle, DrawBoardProps>(function Dr
     if (!canvas || !ctx) return;
     event.preventDefault();
     const point = pointerToCanvas(canvas.getBoundingClientRect(), canvas, event.clientX, event.clientY);
+    if (active.mode === 'shape') {
+      active.stroke.points[1] = point;
+      redraw([...strokesRef.current, active.stroke]);
+      return;
+    }
     const points = active.stroke.points;
     const previous = points[points.length - 1];
     if (distance(previous, point) < 0.6) return;
@@ -136,50 +412,115 @@ export const DrawBoard = forwardRef<DrawBoardHandle, DrawBoardProps>(function Dr
         // The pointer may already be gone.
       }
     }
-  };
-
-  const undo = () => {
-    activeRef.current = null;
-    const next = undoStroke(strokesRef.current);
-    if (next.length === strokesRef.current.length) return;
+    if (active.mode !== 'shape') return;
+    if (canvas) {
+      active.stroke.points[1] = pointerToCanvas(
+        canvas.getBoundingClientRect(),
+        canvas,
+        event.clientX,
+        event.clientY,
+      );
+    }
+    const [start, end] = active.stroke.points;
+    if (!end || distance(start, end) < 1) {
+      redraw(strokesRef.current);
+      return;
+    }
+    const next = [...strokesRef.current, active.stroke];
     redraw(next);
     commit(next);
   };
 
-  const clear = () => {
-    activeRef.current = null;
-    if (strokesRef.current.length === 0) return;
-    redraw([]);
-    commit([]);
-  };
-
-  const blank = strokes.length === 0;
+  const inkPresent = hasInk(strokes);
 
   return (
     <div className="draw-board" data-testid="draw-board">
       <div className="draw-tools" role="toolbar" aria-label="Drawing tools">
-        <div className="tool-group" role="group" aria-label="Pen colour">
-          {INK_COLORS.map((ink) => {
-            const active = tool === 'pen' && color === ink.value;
+        <div className="tool-group tool-group-tools" role="group" aria-label="Drawing tool">
+          {TOOLS.map((info) => {
+            const active = tool === info.id;
             return (
               <button
-                key={ink.value}
+                key={info.id}
                 type="button"
-                className={`swatch${active ? ' is-active' : ''}`}
-                style={{ '--swatch': ink.value } as CSSProperties}
-                aria-label={`Pen colour: ${ink.name}`}
+                className={`tool-btn tool-tool${active ? ' is-active' : ''}`}
+                data-testid={`tool-${info.id}`}
+                aria-label={info.label}
                 aria-pressed={active}
-                onClick={() => {
-                  setColor(ink.value);
-                  setTool('pen');
-                }}
-              />
+                title={`${info.label} (${info.shortcut})`}
+                onClick={() => selectTool(info.id)}
+              >
+                <ToolIcon id={info.id} />
+                <span className="tool-label">{TOOL_LABEL[info.id]}</span>
+              </button>
             );
           })}
         </div>
+
+        <div className="tool-group tool-group-colours" role="group" aria-label="Colours">
+          <div className="colour-wells">
+            <button
+              type="button"
+              className={`colour-well${activeSlot === 'primary' ? ' is-active' : ''}`}
+              style={{ '--swatch': colours.primary } as CSSProperties}
+              aria-label="Primary colour"
+              aria-pressed={activeSlot === 'primary'}
+              title="Colour 1 — draw with this colour (S swaps colours)"
+              data-testid="primary-colour"
+              onClick={() => setActiveSlot('primary')}
+            />
+            <button
+              type="button"
+              className={`colour-well colour-well-sm${activeSlot === 'secondary' ? ' is-active' : ''}`}
+              style={{ '--swatch': colours.secondary } as CSSProperties}
+              aria-label="Secondary colour"
+              aria-pressed={activeSlot === 'secondary'}
+              title="Colour 2 — click, pick a colour, then press S to swap"
+              data-testid="secondary-colour"
+              onClick={() => setActiveSlot('secondary')}
+            />
+            <button
+              type="button"
+              className="tool-btn text-tool"
+              aria-label="Swap colours"
+              title="Swap colours (S)"
+              data-testid="swap-colours"
+              onClick={swapColours}
+            >
+              Swap
+            </button>
+          </div>
+          <div className="palette" role="group" aria-label="Palette">
+            {INK_COLORS.map((ink) => {
+              const active = activeSlot === 'primary' && tool !== 'eraser' && colours.primary === ink.value;
+              return (
+                <button
+                  key={ink.value}
+                  type="button"
+                  className={`swatch${active ? ' is-active' : ''}`}
+                  style={{ '--swatch': ink.value } as CSSProperties}
+                  aria-label={`Pen colour: ${ink.name}`}
+                  aria-pressed={active}
+                  title={ink.name}
+                  onClick={() => chooseColour(ink.value)}
+                />
+              );
+            })}
+          </div>
+          <input
+            type="color"
+            className="colour-picker"
+            aria-label="Custom colour"
+            title="Custom colour"
+            data-testid="custom-colour"
+            value={activeSlot === 'primary' ? colours.primary : colours.secondary}
+            onChange={(event) => chooseColour(event.target.value)}
+          />
+        </div>
+
         <div className="tool-group" role="group" aria-label="Brush size">
           {BRUSH_SIZES.map((brush) => {
-            const active = tool === 'pen' && size === brush.value;
+            const active = tool !== 'eraser' && size === brush.value;
             return (
               <button
                 key={brush.value}
@@ -187,9 +528,10 @@ export const DrawBoard = forwardRef<DrawBoardHandle, DrawBoardProps>(function Dr
                 className={`tool-btn size-btn${active ? ' is-active' : ''}`}
                 aria-label={`${brush.label} brush`}
                 aria-pressed={active}
+                title={`${brush.label} brush ([ and ] or mouse wheel)`}
                 onClick={() => {
                   setSize(brush.value);
-                  setTool('pen');
+                  setTool((current) => (current === 'eraser' ? 'brush' : current));
                 }}
               >
                 <span className={`brush-dot brush-${brush.value}`} aria-hidden="true" />
@@ -197,30 +539,72 @@ export const DrawBoard = forwardRef<DrawBoardHandle, DrawBoardProps>(function Dr
             );
           })}
         </div>
-        <div className="tool-group" role="group" aria-label="More tools">
+
+        <div className="tool-group" role="group" aria-label="Shape style">
           <button
             type="button"
-            className={`tool-btn text-tool${tool === 'eraser' ? ' is-active' : ''}`}
-            aria-pressed={tool === 'eraser'}
-            onClick={() => setTool(tool === 'eraser' ? 'pen' : 'eraser')}
+            className={`tool-btn text-tool${!shapeFilled ? ' is-active' : ''}`}
+            aria-label="Outline shapes"
+            aria-pressed={!shapeFilled}
+            title="Outline shapes (Shift+F)"
+            onClick={() => setShapeFilled(false)}
           >
-            Eraser
+            Outline
           </button>
-          <button type="button" className="tool-btn text-tool" onClick={undo} disabled={blank}>
+          <button
+            type="button"
+            className={`tool-btn text-tool${shapeFilled ? ' is-active' : ''}`}
+            aria-label="Solid shapes"
+            aria-pressed={shapeFilled}
+            title="Solid shapes (Shift+F)"
+            onClick={() => setShapeFilled(true)}
+          >
+            Solid
+          </button>
+        </div>
+
+        <div className="tool-group" role="group" aria-label="History">
+          <button
+            type="button"
+            className="tool-btn text-tool"
+            aria-label="Undo"
+            title="Undo (Ctrl+Z)"
+            onClick={undo}
+            disabled={strokes.length === 0}
+          >
             Undo
           </button>
-          <button type="button" className="tool-btn text-tool" onClick={clear} disabled={blank}>
+          <button
+            type="button"
+            className="tool-btn text-tool"
+            aria-label="Redo"
+            title="Redo (Ctrl+Y or Ctrl+Shift+Z)"
+            onClick={redo}
+            disabled={redoCount === 0}
+          >
+            Redo
+          </button>
+          <button
+            type="button"
+            className="tool-btn text-tool"
+            aria-label="Clear"
+            title="Clear (Shift+C or Delete)"
+            onClick={clear}
+            disabled={!inkPresent}
+          >
             Clear
           </button>
         </div>
       </div>
+
       <div className="canvas-frame">
         <canvas
           ref={canvasRef}
           width={CANVAS_WIDTH}
           height={CANVAS_HEIGHT}
-          className="draw-canvas"
+          className={`draw-canvas tool-${tool}`}
           data-testid="draw-canvas"
+          data-tool={tool}
           aria-label="Drawing canvas. Use a mouse, pen, or finger to draw your invention."
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -228,7 +612,11 @@ export const DrawBoard = forwardRef<DrawBoardHandle, DrawBoardProps>(function Dr
           onPointerCancel={endStroke}
         />
       </div>
-      <p className="draw-hint">Draw with a mouse, pen, or finger. Labels count as part of the drawing.</p>
+      <p className="draw-hint">
+        Draw with a mouse, pen, or finger. Keys: B brush · E eraser · F fill · L line · R
+        rectangle · C circle · T triangle · I pick · [ ] size · Ctrl+Z undo. Labels count as part
+        of the drawing.
+      </p>
     </div>
   );
 });
