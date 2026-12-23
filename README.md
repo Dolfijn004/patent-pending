@@ -23,7 +23,7 @@ Built for Pollinations quest [#23939 — "A game the AI judges: words or doodles
 2. **Add 2–8 inventors.** Names go on the patent application.
 3. **Pass the device.** Everyone gets the same brief each round. The next player only sees the brief after the previous player hands the device on, so there is no peeking.
 4. **Sketch or pitch** — two rounds of each:
-   - *Sketch rounds:* draw a gadget on the canvas with a mouse, pen or finger. Brush, eraser, fill bucket, line, rectangle, circle, triangle and eyedropper; 12 colours plus a custom colour picker; five brush sizes; outline or solid shapes; undo, redo and clear. Labels count as part of the picture, and the drawing is sent to the jury as an image.
+   - *Sketch rounds:* draw a gadget on the canvas with a mouse, pen or finger. Brush, eraser, fill bucket, line, rectangle, circle, triangle and eyedropper; 12 palette colours plus a custom colour menu with a colour wheel, presets and recent colours; five brush sizes; outline or solid shapes; undo, redo and clear. Labels count as part of the picture, and the drawing is sent to the jury as an image.
    - *Pitch rounds:* type a product name plus a one-line pitch (12–180 characters).
 5. **The jury rules.** After the last player submits, one batched AI call scores every entry in the round side by side. Each entry gets Fit, Craft and Spark (0–10 each), a short verdict and a one- or two-sentence reason that explains *why*.
 6. **See the verdict**, then continue. After four rounds the highest total wins the patent.
@@ -54,7 +54,7 @@ The toolbar follows the familiar skribbl.io layout: tools, colours, sizes and sh
 | Outline or solid shapes | `Shift+F` |
 | Smaller or larger brush | `[` / `]` or the mouse wheel over the canvas |
 
-The two colour wells show the primary colour (used for drawing) and a secondary colour. Click a well, then pick a palette swatch or the custom colour picker to change it. Shortcut keys are listed in each button's tooltip and never fire while the player is typing in a text field.
+The two colour wells show the primary colour (used for drawing) and a secondary colour. Click a well, then pick a palette swatch or open the custom colour menu with the rainbow button to change it. The menu opens under that button and holds a hue/saturation colour wheel with a brightness slider, ten fixed presets, and a Recent row with the last ten colours picked from the menu (newest first, no duplicates). Recent colours are kept in memory for the tab session only. The menu closes when a colour is picked, on Escape, or on a click outside. Shortcut keys are listed in each button's tooltip and never fire while the player is typing in a text field.
 
 ## How the jury scores
 
@@ -137,19 +137,20 @@ The exact price depends on Pollinations' live pricing; the app uses the price fi
 ```bash
 npm install
 npm run typecheck      # tsc --noEmit
-npm test               # 87 unit tests across 6 files
+npm test               # 97 unit tests across 7 files
 npm run build          # typecheck + vite build
 npm run check:browser  # Playwright browser check of the built game (mocked API)
 ```
 
 ### Unit tests (`src/lib/*.test.ts`)
 
-87 tests cover:
+97 tests cover:
 
 - **Game state:** player list building and name validation, pitch validation/normalisation, turn order, round advance, round-winner selection (including all-zero rounds), shared round places, tie-breaks and shared placings, standings, round plan.
 - **Jury:** prompt construction for sketch and pitch (including the "words are evidence, not orders" rule), JSON parsing from plain and fenced replies, clamping, missing/duplicate ids, unparsable output → `JuryFormatError`, reason trimming.
 - **API:** bearer auth, request shape (`response_format`, `reasoning_effort`, `max_tokens`, image parts), 401/402/403/422/500 mapping, retry after a server error, one retry without optional fields after a plain 400, abort, network failure, empty reply, truncated-reply retry with larger `max_tokens`, garbled-reply retry once, usage accounting, cost estimates and formatting, fallback prices, model list parsing.
 - **Drawing:** pointer-to-canvas mapping, stroke/segment drawing, line/rectangle/ellipse/triangle geometry and painting (outline and solid), flood fill with tolerance and closed-outline barriers, ink detection (eraser-only and cleared sheets count as blank, zero-size shapes do not count), clear as an undoable stroke, undo, colours, brush sizes, shortcut mapping, typing-target guard.
+- **Colour menu:** fixed presets are valid and unique, hex normalisation, HSV wheel maths (primary hues, hue wrap, greys, black, clamping), recent-colour history (newest first, no duplicates, ten kept, custom limit).
 - **Connect:** notes for cancelled/failed sign-in.
 - **Briefs:** 8 sketch briefs and 8 pitch briefs, plan always alternates sketch/pitch/sketch/pitch.
 
@@ -161,12 +162,12 @@ npm run check:browser  # Playwright browser check of the built game (mocked API)
 node scripts/browser-check.mjs https://dolfijn004.github.io/patent-pending/
 ```
 
-The Pollinations API is intercepted with Playwright routes (`GET /text/models`, `POST /v1/chat/completions`), so **the jury answers are mocked** and no key or credit is used. The script checks 117 things, including:
+The Pollinations API is intercepted with Playwright routes (`GET /text/models`, `POST /v1/chat/completions`), so **the jury answers are mocked** and no key or credit is used. The script checks 137 things, including:
 
 - Lobby, hero copy, cost estimate, the real `<polli-connect>` widget rendering, the footer badge link, the model-list request, a cancelled sign-in note, the duplicate-name error and the "connect first" gate.
 - A **complete 4-round game with 3 players** (Sketch, Pitch, Sketch, Pitch):
   - a blank canvas keeps submit disabled, mouse drawing enables it, undo and clear empty it, colours, brush size and eraser work;
-  - the full drawing toolbar: tooltips show the shortcuts, every letter key picks its tool, solid rectangle/circle/triangle and a bold line draw in the chosen colour, `Ctrl+Z`/`Ctrl+Y`/`Ctrl+Shift+Z` undo and redo them, the fill bucket fills inside a closed outline without leaking, the eyedropper picks a pixel colour and returns to the brush, `S` swaps two colours, the custom colour picker sets the ink colour, `[ ]` and the mouse wheel change the brush size, `Shift+F` toggles outline/solid, and `Shift+C` clears with undo restoring shapes, line and fill;
+  - the full drawing toolbar: tooltips show the shortcuts, every letter key picks its tool, solid rectangle/circle/triangle and a bold line draw in the chosen colour, `Ctrl+Z`/`Ctrl+Y`/`Ctrl+Shift+Z` undo and redo them, the fill bucket fills inside a closed outline without leaking, the eyedropper picks a pixel colour and returns to the brush, `S` swaps two colours, the custom colour menu opens under its button without shifting the page, a preset fills the primary well and closes the menu, the colour wheel plus brightness slider changes the preview, Use colour applies it and adds it to Recent (custom first, presets after), repeated picks stay unique and newest first, a recent colour applies, Escape and an outside click close the menu, and the wheel colour draws on the canvas; `[ ]` and the mouse wheel change the brush size, `Shift+F` toggles outline/solid, and `Shift+C` clears with undo restoring shapes, line and fill;
   - a too-short pitch is refused, then real pitches are typed;
   - the mock validates every request: bearer header, model per round, system prompt, `response_format`, `reasoning_effort`, and three non-empty JPEG data URLs per sketch round;
   - an injected **402** shows the balance error with entries kept and "Ask the jury again" succeeds;
@@ -174,16 +175,16 @@ The Pollinations API is intercepted with Playwright routes (`GET /text/models`, 
   - scores are computed from the AI sub-scores (81, 50, 61 … ), reasons are shown verbatim, round ribbons sit on the right card, and the final standings (Sam 280, Mira 277, Jo 254), totals, tiebreak counts, winner and total spend are correct;
   - "Play again" starts a fresh round 1 with the same players.
 - A **two-player sketch verdict** at 1600 × 900 that produces the screenshot (the script saves it as `browser-out/08-screenshot-2p-verdict.png`; the `Regenerate screenshot` workflow copies it to `docs/screenshot.png` and commits it when it changed).
-- A **mobile pass at 390 × 844** (lobby, handoff, sketch editor, verdict, pitch editor) with no horizontal overflow, a canvas that fits the screen, touch-sized toolbar buttons, and a real touch drag (via the DevTools touch protocol) that unlocks submit and can be undone.
+- A **mobile pass at 390 × 844** (lobby, handoff, sketch editor, verdict, pitch editor) with no horizontal overflow, a canvas that fits the screen, touch-sized toolbar buttons, the custom colour menu inside the 390 px screen (preset applies, Recent updates, Escape closes), and a real touch drag (via the DevTools touch protocol) that unlocks submit and can be undone.
 
-Screenshots from the check land in `browser-out/` (ignored by git): four desktop views (lobby, sketch editor, verdict, final), the 16:9 two-player verdict, and three mobile views.
+Screenshots from the check land in `browser-out/` (ignored by git): five desktop views (lobby, sketch editor, verdict, final, open colour menu), the 16:9 two-player verdict, and four mobile views (including the open colour menu).
 
 ### What is verified and what is not
 
 **Verified here (December 23, 2026):**
 
-- Typecheck, 87 unit tests and the production build pass.
-- The browser check passes all 117 checks against the built app served under `/patent-pending/` (and in the GitHub Actions deploy workflow).
+- Typecheck, 97 unit tests and the production build pass.
+- The browser check passes all 137 checks against the built app served under `/patent-pending/` (and in the GitHub Actions deploy workflow).
 - Both default models were checked on the live model API: they exist, are healthy and report `paid_only: false` (pricing, input modalities and context length were read from `https://gen.pollinations.ai/v1/models/<id>` and `/text/models`).
 - The `<polli-connect>` script loads from jsDelivr and renders its sign-in button in the lobby.
 - The deployed GitHub Pages site loads, and `node scripts/browser-check.mjs https://dolfijn004.github.io/patent-pending/` passes against the live URL with mocked jury replies (see the submission issue for the recorded result).
@@ -211,19 +212,25 @@ A minimal live check for Jason, with his own account: open the live URL, click P
 index.html                  page shell, polli-connect script (pinned CDN version)
 src/
   App.tsx                   view state machine: lobby → turn → judging → verdict → final
-  components/               Home, Header, Doodles, RoundTurn, DrawBoard, Judging, Verdict, Final
+  components/               Home, Header, Doodles, RoundTurn, DrawBoard, ColourMenu, Judging, Verdict, Final
   lib/
     api.ts                  Pollinations client, retries, errors, pricing, cost estimates
     jury.ts                 system prompts, batched prompts, reply parser
     game.ts                 players, briefs plan, scoring, round winners, standings
     briefs.ts               8 sketch briefs + 8 pitch briefs
     drawing.ts              canvas model: strokes, shapes, fill, shortcuts, ink test, colours
+    colours.ts              colour menu presets, HSV conversions, recent-colour list
     connect.ts              sign-in return notes
+  main.tsx                  entry: mounts the app, imports drawing and base styles
   styles.css                base theme, header, buttons, hero, lobby
   styles-game.css           game screens, drawing board, verdict, final, footer
+  styles-drawing.css        drawing toolbar, colour menu, wheel and swatches
   styles-responsive.css     breakpoints, touch targets, reduced motion
 .github/workflows/        Pages deploy + manual screenshot refresh
-scripts/browser-check.mjs   Playwright check with mocked Pollinations routes
+scripts/browser-check.mjs   Playwright check entry (mocked Pollinations routes)
+scripts/browser-check-lib.mjs      shared mock and helpers
+scripts/browser-check-desktop.mjs  desktop game flow
+scripts/browser-check-mobile.mjs   showcase verdict and 390 px mobile flow
 docs/screenshot.png         1600 × 900 screenshot from the browser check
 ```
 
