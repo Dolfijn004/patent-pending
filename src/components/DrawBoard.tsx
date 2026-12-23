@@ -37,6 +37,8 @@ import {
   type Stroke,
   type ToolId,
 } from '../lib/drawing';
+import { addRecentColour } from '../lib/colours';
+import { ColourMenu } from './ColourMenu';
 
 export interface DrawBoardHandle {
   /** JPEG data URL of the current sheet, or null when the sheet is blank. */
@@ -65,6 +67,9 @@ const TOOL_LABEL: Record<ToolId, string> = {
   triangle: 'Triangle',
   eyedropper: 'Pick',
 };
+
+/** Recent custom colours survive toolbar remounts (turns) for this browser session. */
+let sessionRecentColours: string[] = [];
 
 function Icon({ children }: { children: ReactNode }) {
   return (
@@ -146,8 +151,9 @@ function ToolIcon({ id }: { id: ToolId }) {
 /**
  * A paper-coloured drawing sheet with a full toolbar: brush, eraser, fill
  * bucket, line, rectangle, ellipse, triangle, eyedropper, colours (palette,
- * two wells and a custom picker), five brush sizes, outline/solid shapes,
- * undo, redo and clear. Every action is stored as a stroke in one list, so
+ * two wells and a custom colour menu with wheel, presets and recent colours),
+ * five brush sizes, outline/solid shapes, undo, redo and clear. Every action
+ * is stored as a stroke in one list, so
  * undo, redo and the exported JPEG cover exactly what the player drew.
  * Pointer Events cover mouse, pen and touch; keyboard shortcuts are listed in
  * the button tooltips.
@@ -170,6 +176,10 @@ export const DrawBoard = forwardRef<DrawBoardHandle, DrawBoardProps>(function Dr
   const [activeSlot, setActiveSlot] = useState<ColourSlot>('primary');
   const [size, setSize] = useState(9);
   const [shapeFilled, setShapeFilled] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [recentColours, setRecentColours] = useState<string[]>(() => sessionRecentColours);
+  const colourMenuAnchorRef = useRef<HTMLDivElement>(null);
+  const wheelButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const ctx = canvasRef.current?.getContext('2d');
@@ -268,6 +278,17 @@ export const DrawBoard = forwardRef<DrawBoardHandle, DrawBoardProps>(function Dr
     [activeSlot],
   );
 
+  const pickMenuColour = useCallback(
+    (value: string) => {
+      chooseColour(value);
+      const next = addRecentColour(sessionRecentColours, value);
+      sessionRecentColours = next;
+      setRecentColours(next);
+      setMenuOpen(false);
+    },
+    [chooseColour],
+  );
+
   const runShortcut = useCallback(
     (action: ShortcutAction) => {
       switch (action.type) {
@@ -328,6 +349,27 @@ export const DrawBoard = forwardRef<DrawBoardHandle, DrawBoardProps>(function Dr
     canvas.addEventListener('wheel', onWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', onWheel);
   }, [changeSize]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onOutside = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && colourMenuAnchorRef.current?.contains(target)) return;
+      setMenuOpen(false);
+    };
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setMenuOpen(false);
+      wheelButtonRef.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener('pointerdown', onOutside, true);
+    document.addEventListener('keydown', onEscape);
+    return () => {
+      document.removeEventListener('pointerdown', onOutside, true);
+      document.removeEventListener('keydown', onEscape);
+    };
+  }, [menuOpen]);
 
   const onPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
@@ -507,15 +549,35 @@ export const DrawBoard = forwardRef<DrawBoardHandle, DrawBoardProps>(function Dr
               );
             })}
           </div>
-          <input
-            type="color"
-            className="colour-picker"
-            aria-label="Custom colour"
-            title="Custom colour"
-            data-testid="custom-colour"
-            value={activeSlot === 'primary' ? colours.primary : colours.secondary}
-            onChange={(event) => chooseColour(event.target.value)}
-          />
+          <div className="colour-menu-anchor" ref={colourMenuAnchorRef}>
+            <button
+              ref={wheelButtonRef}
+              type="button"
+              className="colour-wheel-btn"
+              aria-label="Custom colour"
+              aria-haspopup="dialog"
+              aria-expanded={menuOpen}
+              aria-controls="colour-menu"
+              title="Custom colour — wheel, presets and recent colours"
+              data-testid="custom-colour"
+              onClick={() => setMenuOpen((open) => !open)}
+            >
+              <span
+                className="colour-wheel-dot"
+                style={{ background: activeSlot === 'primary' ? colours.primary : colours.secondary }}
+                aria-hidden="true"
+              />
+            </button>
+            {menuOpen ? (
+              <ColourMenu
+                id="colour-menu"
+                anchorRef={wheelButtonRef}
+                activeLabel={activeSlot === 'primary' ? 'Colour 1' : 'Colour 2'}
+                recent={recentColours}
+                onPick={pickMenuColour}
+              />
+            ) : null}
+          </div>
         </div>
 
         <div className="tool-group" role="group" aria-label="Brush size">
