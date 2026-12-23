@@ -264,6 +264,8 @@ export const DrawBoard = forwardRef<DrawBoardHandle, DrawBoardProps>(function Dr
 
   const swapColours = useCallback(() => {
     setColours((current) => ({ primary: current.secondary, secondary: current.primary }));
+    // After a swap the primary well holds the colour you draw with.
+    setActiveSlot('primary');
   }, []);
 
   const chooseColour = useCallback(
@@ -278,15 +280,33 @@ export const DrawBoard = forwardRef<DrawBoardHandle, DrawBoardProps>(function Dr
     [activeSlot],
   );
 
+  /**
+   * Colours picked in the custom colour menu (Use colour, presets, recent)
+   * become the drawing colour at once. When Colour 2 was the active well, the
+   * two wells trade places as if Swap was pressed right after picking.
+   */
+  const applyMenuColour = useCallback(
+    (value: string) => {
+      setColours((current) =>
+        activeSlot === 'primary'
+          ? { ...current, primary: value }
+          : { primary: value, secondary: current.primary },
+      );
+      setActiveSlot('primary');
+      setTool((current) => (current === 'eraser' ? 'brush' : current));
+    },
+    [activeSlot],
+  );
+
   const pickMenuColour = useCallback(
     (value: string) => {
-      chooseColour(value);
+      applyMenuColour(value);
       const next = addRecentColour(sessionRecentColours, value);
       sessionRecentColours = next;
       setRecentColours(next);
       setMenuOpen(false);
     },
-    [chooseColour],
+    [applyMenuColour],
   );
 
   const runShortcut = useCallback(
@@ -517,7 +537,7 @@ export const DrawBoard = forwardRef<DrawBoardHandle, DrawBoardProps>(function Dr
               style={{ '--swatch': colours.secondary } as CSSProperties}
               aria-label="Secondary colour"
               aria-pressed={activeSlot === 'secondary'}
-              title="Colour 2 — click, pick a colour, then press S to swap"
+              title="Colour 2 — click to edit it; menu colours apply at once (S swaps colours)"
               data-testid="secondary-colour"
               onClick={() => setActiveSlot('secondary')}
             />
