@@ -235,6 +235,14 @@ export async function runDesktopFlow(browser, baseUrl) {
     check('preset choice closes the colour menu', (await colourMenu.count()) === 0);
     const primaryAfterPreset = await primarySwatch();
     check('preset choice fills the primary colour well', primaryAfterPreset === '#ff6b35', primaryAfterPreset);
+    // A preset applies as the drawing colour at once, with no Swap.
+    await page.getByRole('button', { name: 'Bold brush', exact: true }).click();
+    await dragOnCanvas(page, 0.72, 0.1, 0.92, 0.1);
+    check(
+      'a preset becomes the drawing colour at once without Swap',
+      (await canvasPixel(page, 0.82, 0.1)) === '#ff6b35',
+      await canvasPixel(page, 0.82, 0.1),
+    );
     await menuButton.click();
     await colourMenu.waitFor({ state: 'visible' });
     check(
@@ -272,6 +280,13 @@ export async function runDesktopFlow(browser, baseUrl) {
       'Use colour fills the primary colour well with the wheel colour',
       primaryAfterWheel === dimPreview,
       `${primaryAfterWheel} vs ${dimPreview}`,
+    );
+    // Use colour applies as the drawing colour at once, with no Swap.
+    await dragOnCanvas(page, 0.72, 0.2, 0.92, 0.2);
+    check(
+      'Use colour becomes the drawing colour at once without Swap',
+      (await canvasPixel(page, 0.82, 0.2)) === dimPreview,
+      `${await canvasPixel(page, 0.82, 0.2)} vs ${dimPreview}`,
     );
     await menuButton.click();
     await colourMenu.waitFor({ state: 'visible' });
@@ -322,6 +337,54 @@ export async function runDesktopFlow(browser, baseUrl) {
     await page.getByRole('button', { name: 'Bold brush', exact: true }).click();
     await clickCanvasAt(page, 0.75, 0.75);
     check('custom wheel colour sets the ink colour and draws', (await canvasPixel(page, 0.75, 0.75)) === dimPreview);
+
+    // Editing Colour 2 with the menu still applies the colour at once: the two
+    // wells trade places as if Swap was pressed right after picking.
+    const secondarySwatch = () =>
+      page.getByTestId('secondary-colour').evaluate((el) => el.style.getPropertyValue('--swatch').trim().toLowerCase());
+    await page.getByRole('button', { name: 'Secondary colour', exact: true }).click();
+    await menuButton.click();
+    await colourMenu.waitFor({ state: 'visible' });
+    const wheelBox2 = await colourWheel.boundingBox();
+    if (!wheelBox2) throw new Error('colour wheel is not visible');
+    await page.mouse.click(
+      wheelBox2.x + wheelBox2.width * 0.05,
+      wheelBox2.y + wheelBox2.height * 0.25,
+    );
+    const secondPreview = (await page.getByTestId('colour-preview').innerText()).trim();
+    await page.getByTestId('colour-use').click();
+    check(
+      'Use colour while Colour 2 is active fills the primary well and moves the old primary to Colour 2',
+      (await colourMenu.count()) === 0 &&
+        (await primarySwatch()) === secondPreview &&
+        (await secondarySwatch()) === dimPreview &&
+        (await isPressed(page, 'Primary colour')),
+      `${secondPreview} | ${await primarySwatch()} / ${await secondarySwatch()}`,
+    );
+    await dragOnCanvas(page, 0.72, 0.3, 0.92, 0.3);
+    check(
+      'Use colour while Colour 2 is active draws with the new colour without Swap',
+      (await canvasPixel(page, 0.82, 0.3)) === secondPreview,
+      `${await canvasPixel(page, 0.82, 0.3)} vs ${secondPreview}`,
+    );
+    await page.getByRole('button', { name: 'Secondary colour', exact: true }).click();
+    await menuButton.click();
+    await colourMenu.waitFor({ state: 'visible' });
+    await page.getByRole('button', { name: 'Preset: Mint', exact: true }).click();
+    check(
+      'a preset picked while Colour 2 is active fills the primary well at once',
+      (await colourMenu.count()) === 0 &&
+        (await primarySwatch()) === '#06d6a0' &&
+        (await secondarySwatch()) === secondPreview &&
+        (await isPressed(page, 'Primary colour')),
+      `${await primarySwatch()} / ${await secondarySwatch()}`,
+    );
+    await dragOnCanvas(page, 0.72, 0.4, 0.92, 0.4);
+    check(
+      'a preset picked while Colour 2 is active draws without Swap',
+      (await canvasPixel(page, 0.82, 0.4)) === '#06d6a0',
+      await canvasPixel(page, 0.82, 0.4),
+    );
 
     // Brush size with [ ], ] and the mouse wheel.
     await page.getByRole('button', { name: 'Medium brush', exact: true }).click();
