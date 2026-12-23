@@ -188,7 +188,7 @@
     padding-right: 0.42rem;
   }
 
-  .colour-picker {
+  .colour-wheel-btn {
     width: 2.3rem;
     height: 2.3rem;
   }
@@ -221,9 +221,14 @@
     height: 2rem;
   }
 
-  .colour-picker {
+  .colour-wheel-btn {
     width: 2.5rem;
     height: 2.5rem;
+  }
+
+  .colour-menu .swatch {
+    width: 2.05rem;
+    height: 2.05rem;
   }
 }
 
