@@ -54,7 +54,7 @@ The toolbar follows the familiar skribbl.io layout: tools, colours, sizes and sh
 | Outline or solid shapes | `Shift+F` |
 | Smaller or larger brush | `[` / `]` or the mouse wheel over the canvas |
 
-The two colour wells show the primary colour (used for drawing) and a secondary colour. Click a well, then pick a palette swatch or open the custom colour menu with the rainbow button to change it. The menu opens under that button and holds a hue/saturation colour wheel with a brightness slider, ten fixed presets, and a Recent row with the last ten colours picked from the menu (newest first, no duplicates). Recent colours are kept in memory for the tab session only. The menu closes when a colour is picked, on Escape, or on a click outside. Shortcut keys are listed in each button's tooltip and never fire while the player is typing in a text field.
+The two colour wells show the primary colour (used for drawing) and a secondary colour. Click a well, then pick a palette swatch or open the custom colour menu with the rainbow button to change it. Palette swatches fill the active well; Swap (`S`) trades the two wells. A colour picked in the custom colour menu (Use colour, a preset or a recent colour) becomes the primary drawing colour at once, with no Swap needed: when Colour 2 is the active well, the wells trade places for you so the next stroke uses the new colour. The menu opens under that button and holds a hue/saturation colour wheel with a brightness slider, ten fixed presets, and a Recent row with the last ten colours picked from the menu (newest first, no duplicates). Recent colours are kept in memory for the tab session only. The menu closes when a colour is picked, on Escape, or on a click outside. Shortcut keys are listed in each button's tooltip and never fire while the player is typing in a text field.
 
 ## How the jury scores
 
@@ -162,12 +162,12 @@ npm run check:browser  # Playwright browser check of the built game (mocked API)
 node scripts/browser-check.mjs https://dolfijn004.github.io/patent-pending/
 ```
 
-The Pollinations API is intercepted with Playwright routes (`GET /text/models`, `POST /v1/chat/completions`), so **the jury answers are mocked** and no key or credit is used. The script checks 137 things, including:
+The Pollinations API is intercepted with Playwright routes (`GET /text/models`, `POST /v1/chat/completions`), so **the jury answers are mocked** and no key or credit is used. The script checks 143 things, including:
 
 - Lobby, hero copy, cost estimate, the real `<polli-connect>` widget rendering, the footer badge link, the model-list request, a cancelled sign-in note, the duplicate-name error and the "connect first" gate.
 - A **complete 4-round game with 3 players** (Sketch, Pitch, Sketch, Pitch):
   - a blank canvas keeps submit disabled, mouse drawing enables it, undo and clear empty it, colours, brush size and eraser work;
-  - the full drawing toolbar: tooltips show the shortcuts, every letter key picks its tool, solid rectangle/circle/triangle and a bold line draw in the chosen colour, `Ctrl+Z`/`Ctrl+Y`/`Ctrl+Shift+Z` undo and redo them, the fill bucket fills inside a closed outline without leaking, the eyedropper picks a pixel colour and returns to the brush, `S` swaps two colours, the custom colour menu opens under its button without shifting the page, a preset fills the primary well and closes the menu, the colour wheel plus brightness slider changes the preview, Use colour applies it and adds it to Recent (custom first, presets after), repeated picks stay unique and newest first, a recent colour applies, Escape and an outside click close the menu, and the wheel colour draws on the canvas; `[ ]` and the mouse wheel change the brush size, `Shift+F` toggles outline/solid, and `Shift+C` clears with undo restoring shapes, line and fill;
+  - the full drawing toolbar: tooltips show the shortcuts, every letter key picks its tool, solid rectangle/circle/triangle and a bold line draw in the chosen colour, `Ctrl+Z`/`Ctrl+Y`/`Ctrl+Shift+Z` undo and redo them, the fill bucket fills inside a closed outline without leaking, the eyedropper picks a pixel colour and returns to the brush, `S` swaps two colours, the custom colour menu opens under its button without shifting the page, a preset fills the primary well, closes the menu, applies at once and draws without Swap, the colour wheel plus brightness slider changes the preview, Use colour closes the menu, fills the primary well, adds the colour to Recent (custom first, presets after) and draws without Swap, repeated picks stay unique and newest first, a recent colour applies, Escape and an outside click close the menu, the wheel colour draws on the canvas, and Use colour or a preset picked while Colour 2 is active fills the primary well, moves the old primary to Colour 2 and draws without Swap; `[ ]` and the mouse wheel change the brush size, `Shift+F` toggles outline/solid, and `Shift+C` clears with undo restoring shapes, line and fill;
   - a too-short pitch is refused, then real pitches are typed;
   - the mock validates every request: bearer header, model per round, system prompt, `response_format`, `reasoning_effort`, and three non-empty JPEG data URLs per sketch round;
   - an injected **402** shows the balance error with entries kept and "Ask the jury again" succeeds;
@@ -184,7 +184,7 @@ Screenshots from the check land in `browser-out/` (ignored by git): five desktop
 **Verified here (December 23, 2026):**
 
 - Typecheck, 97 unit tests and the production build pass.
-- The browser check passes all 137 checks against the built app served under `/patent-pending/` (and in the GitHub Actions deploy workflow).
+- The browser check passes all 143 checks against the built app served under `/patent-pending/` (and in the GitHub Actions deploy workflow).
 - Both default models were checked on the live model API: they exist, are healthy and report `paid_only: false` (pricing, input modalities and context length were read from `https://gen.pollinations.ai/v1/models/<id>` and `/text/models`).
 - The `<polli-connect>` script loads from jsDelivr and renders its sign-in button in the lobby.
 - The deployed GitHub Pages site loads, and `node scripts/browser-check.mjs https://dolfijn004.github.io/patent-pending/` passes against the live URL with mocked jury replies (see the submission issue for the recorded result).
