@@ -1,0 +1,133 @@
+/* Patent Pending — drawing toolbar: skribbl-style tools, colours, sizes and shape style. */
+
+.draw-tools {
+  padding: 0.55rem 0.65rem;
+}
+
+.tool-group {
+  flex-wrap: wrap;
+}
+
+.tool-group-colours {
+  row-gap: 0.4rem;
+}
+
+.tool-btn {
+  gap: 0.3rem;
+}
+
+.tool-btn:hover:not(:disabled) {
+  background: var(--paper-2);
+}
+
+.tool-tool {
+  padding-left: 0.42rem;
+  padding-right: 0.5rem;
+}
+
+.tool-icon {
+  flex: none;
+  display: block;
+}
+
+.brush-2 {
+  width: 4px;
+  height: 4px;
+}
+
+.brush-4 {
+  width: 6px;
+  height: 6px;
+}
+
+.brush-9 {
+  width: 10px;
+  height: 10px;
+}
+
+.brush-18 {
+  width: 15px;
+  height: 15px;
+}
+
+.brush-30 {
+  width: 20px;
+  height: 20px;
+}
+
+.colour-wells {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.colour-well {
+  position: relative;
+  width: 1.95rem;
+  height: 1.95rem;
+  padding: 0;
+  border: 2.5px solid var(--ink);
+  border-radius: 50%;
+  background: var(--swatch);
+  cursor: pointer;
+  box-shadow: 1.5px 1.5px 0 var(--ink);
+}
+
+.colour-well.is-active {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.colour-well-sm {
+  width: 1.55rem;
+  height: 1.55rem;
+}
+
+.palette {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.swatch {
+  width: 1.8rem;
+  height: 1.8rem;
+}
+
+.colour-picker {
+  width: 2.15rem;
+  height: 2.15rem;
+  padding: 2px;
+  border: 2px solid var(--ink);
+  border-radius: 9px;
+  background: var(--card);
+  cursor: pointer;
+  box-shadow: 1.5px 1.5px 0 var(--ink);
+}
+
+.colour-picker::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.colour-picker::-webkit-color-swatch {
+  border: none;
+  border-radius: 5px;
+}
+
+.colour-picker::-moz-color-swatch {
+  border: none;
+  border-radius: 5px;
+}
+
+.draw-canvas.tool-fill {
+  cursor: cell;
+}
+
+.draw-canvas.tool-eyedropper {
+  cursor: copy;
+}
+
+.draw-canvas.tool-eraser {
+  cursor: cell;
+}
