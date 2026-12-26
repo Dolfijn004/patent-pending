@@ -19,6 +19,8 @@ interface RoundTurnProps {
   player: Player;
   playerIndex: number;
   playerCount: number;
+  /** Existing entry when a player goes back to change it after a safety refusal. */
+  initialEntry?: Entry;
   onSubmit: (entry: Entry) => void;
   onQuit: () => void;
 }
@@ -35,12 +37,16 @@ export function RoundTurn({
   player,
   playerIndex,
   playerCount,
+  initialEntry,
   onSubmit,
   onQuit,
 }: RoundTurnProps) {
+  const editing = Boolean(initialEntry);
   const [started, setStarted] = useState(false);
-  const [hasInk, setHasInk] = useState(false);
-  const [pitch, setPitch] = useState('');
+  const [hasInk, setHasInk] = useState(
+    initialEntry?.kind === 'sketch' && Boolean(initialEntry.imageDataUrl),
+  );
+  const [pitch, setPitch] = useState(initialEntry?.kind === 'pitch' ? (initialEntry.text ?? '') : '');
   const [error, setError] = useState<string | null>(null);
   const boardRef = useRef<DrawBoardHandle>(null);
 
@@ -61,7 +67,9 @@ export function RoundTurn({
             Pass the device to <span className="name-emph">{player.name}</span>
           </h2>
           <p className="handoff-copy">
-            Everyone gets the same brief. Keep your idea secret until the jury has spoken.
+            {editing
+              ? 'The jury blocked this round. Pass the device back to change the entry, then send it again.'
+              : 'Everyone gets the same brief. Keep your idea secret until the jury has spoken.'}
           </p>
           <button
             type="button"
@@ -69,7 +77,7 @@ export function RoundTurn({
             data-testid="handoff-cta"
             onClick={() => setStarted(true)}
           >
-            I'm {player.name} — show my brief
+            {editing ? `I'm ${player.name} — change my entry` : `I'm ${player.name} — show my brief`}
           </button>
           <p className="turn-counter">
             Player {playerIndex + 1} of {playerCount} · no peeking
@@ -125,8 +133,12 @@ export function RoundTurn({
         <p className="brief-prompt">{brief.prompt}</p>
         <p className="brief-tip">
           {brief.kind === 'sketch'
-            ? 'Draw it, label it, make the joke land. Your sheet goes to the jury as a picture.'
-            : `Write the product name and a one-line pitch (max ${MAX_PITCH_LENGTH} characters). One shot — no edits after you send.`}
+            ? editing
+              ? 'Change your drawing, then send it back to the jury. Labels count as part of the picture.'
+              : 'Draw it, label it, make the joke land. Your sheet goes to the jury as a picture.'
+            : editing
+              ? `Change the product name and pitch (max ${MAX_PITCH_LENGTH} characters), then send it back to the jury.`
+              : `Write the product name and a one-line pitch (max ${MAX_PITCH_LENGTH} characters). One shot — no edits after you send.`}
         </p>
       </article>
 
@@ -134,6 +146,7 @@ export function RoundTurn({
         <>
           <DrawBoard
             ref={boardRef}
+            initialImage={initialEntry?.kind === 'sketch' ? initialEntry.imageDataUrl : undefined}
             onInkChange={(ink) => {
               setHasInk(ink);
               if (ink && error) setError(null);
@@ -156,7 +169,9 @@ export function RoundTurn({
             >
               {error ??
                 (hasInk
-                  ? 'Happy with it? Once you send, the device moves on.'
+                  ? editing
+                    ? 'Happy with it? It goes back to the jury.'
+                    : 'Happy with it? Once you send, the device moves on.'
                   : 'Your sheet is blank. Draw something first.')}
             </p>
           </div>
@@ -202,7 +217,10 @@ export function RoundTurn({
               role={error ? 'alert' : undefined}
               data-testid="turn-note"
             >
-              {error ?? 'Read it once. Once you send, the device moves on.'}
+              {error ??
+                (editing
+                  ? 'Change what you need, then send it back to the jury.'
+                  : 'Read it once. Once you send, the device moves on.')}
             </p>
           </div>
         </>

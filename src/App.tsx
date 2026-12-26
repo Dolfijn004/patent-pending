@@ -30,6 +30,8 @@ export default function App() {
   const [turnIndex, setTurnIndex] = useState(0);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [rounds, setRounds] = useState<RoundRecord[]>([]);
+  // Set while a player changes the entry of a round that hit a safety refusal.
+  const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null);
 
   const [apiKey, setApiKey] = useState<string | null>(null);
   const [pulse, setPulse] = useState(false);
@@ -159,6 +161,7 @@ export default function App() {
     setTurnIndex(0);
     setEntries([]);
     setRounds([]);
+    setEditingPlayerId(null);
     setLobbyHint(null);
   }, []);
 
@@ -174,17 +177,39 @@ export default function App() {
     setTurnIndex(0);
     setEntries([]);
     setRounds([]);
+    setEditingPlayerId(null);
     setLobbyHint(null);
     setView('turn');
   };
 
   const handleSubmitEntry = (entry: Entry) => {
     if (!players) return;
+    if (editingPlayerId) {
+      // Changing one entry after a safety refusal: replace it, keep the rest.
+      setEntries((previous) =>
+        previous.map((item) => (item.playerId === entry.playerId ? entry : item)),
+      );
+      setEditingPlayerId(null);
+      setView('judging');
+      return;
+    }
     const next = advanceTurn({ turnIndex, entries }, entry, players.length);
     setEntries(next.entries);
     setTurnIndex(next.turnIndex);
     if (next.roundDone) setView('judging');
   };
+
+  const beginEditEntry = useCallback(
+    (playerId: string) => {
+      if (!players) return;
+      const index = players.findIndex((player) => player.id === playerId);
+      if (index < 0) return;
+      setTurnIndex(index);
+      setEditingPlayerId(playerId);
+      setView('turn');
+    },
+    [players],
+  );
 
   const handleScored = useCallback((record: RoundRecord) => {
     setRounds((previous) => [...previous, record]);
@@ -255,13 +280,18 @@ export default function App() {
           />
         ) : view === 'turn' && current ? (
           <RoundTurn
-            key={`${roundIndex}-${turnIndex}`}
+            key={`${roundIndex}-${turnIndex}${editingPlayerId ? '-edit' : ''}`}
             plan={plan}
             roundIndex={roundIndex}
             brief={brief}
             player={current}
             playerIndex={turnIndex}
             playerCount={players.length}
+            initialEntry={
+              editingPlayerId
+                ? entries.find((entry) => entry.playerId === editingPlayerId)
+                : undefined
+            }
             onSubmit={handleSubmitEntry}
             onQuit={quitToLobby}
           />
@@ -275,6 +305,7 @@ export default function App() {
             apiKey={apiKey}
             models={models}
             onScored={handleScored}
+            onEditEntry={beginEditEntry}
             onQuit={quitToLobby}
           />
         ) : view === 'verdict' && rounds.length > 0 ? (
