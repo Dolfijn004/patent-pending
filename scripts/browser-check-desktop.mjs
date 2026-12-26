@@ -479,7 +479,7 @@ export async function runDesktopFlow(browser, baseUrl) {
     check('round 2 handoff starts with Mira again', (await page.locator('.handoff-title').innerText()).includes('Mira'));
     check('round 2 is a pitch round', (await page.locator('.round-pip.is-current').innerText()).toLowerCase().includes('pitch'));
 
-    console.log('\n[2b] Round 2: pitch, API error and retry');
+    console.log('\n[2b] Round 2: pitch, safety refusal, edit and retry');
     await beginTurn(page, 'Mira');
     await page.getByTestId('pitch-input').fill('Too short');
     await page.getByTestId('submit-entry').click();
@@ -494,20 +494,56 @@ export async function runDesktopFlow(browser, baseUrl) {
     await submitEntry(page);
     await beginTurn(page, 'Jo');
     await page.getByTestId('pitch-input').fill("Monday? Never heard of her. One spray and it's Friday.");
-    mock.failNextChat.push(402);
+    mock.policyNextChat = true;
     await submitEntry(page);
 
     await page.waitForSelector('[data-testid="judging-error"]', { timeout: 10000 });
-    const errorTitle = await page.locator('.judging-title').innerText();
-    check('a 402 from Pollinations shows a balance error', errorTitle === 'Balance too low', errorTitle);
+    const policyTitle = await page.locator('.judging-title').innerText();
+    check('a safety refusal shows the safety filter message', policyTitle === 'Safety filter', policyTitle);
     check(
-      'the error screen promises that entries are kept',
-      (await page.locator('.error-note').innerText()).includes('3 entries'),
+      'the safety message tells the player to change the entry',
+      (await page.locator('.error-body').innerText()).toLowerCase().includes('change the entry'),
     );
-    await page.getByRole('button', { name: 'Ask the jury again' }).click();
+    check(
+      'a safety refusal offers an edit button for every entry',
+      (await page.locator('[data-testid^="edit-entry-"]').count()) === 3 &&
+        (await page.getByTestId('edit-entry-p1').innerText()).trim() === "Change Mira's pitch",
+      await page.locator('.entry-edit-list').innerText().catch(() => 'no edit list'),
+    );
+    check(
+      'a safety refusal keeps retry and quit',
+      (await page.locator('.error-actions .btn').count()) === 2,
+    );
+    await page.getByTestId('edit-entry-p1').click();
+    await page.waitForSelector('[data-testid="handoff"]');
+    check(
+      'editing a pitch entry keeps the round counter on round 2 pitch',
+      (await page.locator('.round-pip.is-current .pip-num').innerText()).trim() === '2' &&
+        (await page.locator('.round-pip.is-current').innerText()).toLowerCase().includes('pitch'),
+    );
+    await beginTurn(page, 'Mira');
+    check(
+      'the pitch editor opens with the existing pitch filled in',
+      (await page.getByTestId('pitch-input').inputValue()) ===
+        'The Monday Muffler: one squirt and Mondays go quiet.',
+      await page.getByTestId('pitch-input').inputValue(),
+    );
+    await page.getByTestId('pitch-input').fill(
+      'Monday Muffler Deluxe: one squirt and Mondays go quiet for good.',
+    );
+    await submitEntry(page);
     await waitForVerdict(page);
-    check('the retry after the error succeeds', (await page.locator('.verdict-card').count()) === 3);
-    check('pitch rounds use the text model', mock.chatCalls[1]?.body?.model === PITCH_MODEL);
+    check(
+      'the edited pitch went to the jury',
+      String(mock.chatCalls[2]?.body?.messages?.[1]?.content ?? '').includes('Monday Muffler Deluxe'),
+    );
+    check(
+      'the verdict shows the edited pitch and the other pitches are untouched',
+      (await page.locator('.verdict-pitch').allInnerTexts()).some((text) => text.includes('Monday Muffler Deluxe')) &&
+        (await page.locator('.verdict-pitch').allInnerTexts()).some((text) => text.includes('Later-o-Matic')) &&
+        (await page.locator('.verdict-pitch').allInnerTexts()).some((text) => text.includes('Monday? Never heard')),
+    );
+    check('pitch rounds use the text model', mock.chatCalls[2]?.body?.model === PITCH_MODEL);
     check('round 2 pitch scores: Mira 83, Sam 73, Jo 63', 
       (await page.getByTestId('score-p1').innerText()).startsWith('83') &&
         (await page.getByTestId('score-p2').innerText()).startsWith('73') &&
@@ -520,13 +556,52 @@ export async function runDesktopFlow(browser, baseUrl) {
     await page.getByTestId('next-round').click();
     await page.waitForSelector('[data-testid="handoff"]');
 
-    console.log('\n[2c] Round 3: sketch');
+    console.log('\n[2c] Round 3: sketch with a safety refusal and drawing edit');
     for (const name of ['Mira', 'Sam', 'Jo']) {
       await beginTurn(page, name);
       await drawRobot(page, name === 'Sam' ? 1 : 0);
+      if (name === 'Jo') mock.policyNextChat = true;
       await submitEntry(page);
     }
+    await page.waitForSelector('[data-testid="judging-error"]', { timeout: 10000 });
+    check(
+      'a safety refusal in a sketch round offers to change a drawing',
+      (await page.locator('.judging-title').innerText()) === 'Safety filter' &&
+        (await page.getByTestId('edit-entry-p2').innerText()).trim() === "Change Sam's drawing",
+      await page.locator('.entry-edit-list').innerText().catch(() => 'no edit list'),
+    );
+    await page.getByTestId('edit-entry-p2').click();
+    await page.waitForSelector('[data-testid="handoff"]');
+    check(
+      'editing a drawing keeps the round counter on round 3 sketch',
+      (await page.locator('.round-pip.is-current .pip-num').innerText()).trim() === '3' &&
+        (await page.locator('.round-pip.is-current').innerText()).toLowerCase().includes('sketch'),
+    );
+    await beginTurn(page, 'Sam');
+    const loadedInk = await page.evaluate(() => {
+      const canvas = document.querySelector('[data-testid="draw-canvas"]');
+      const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      let ink = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] < 180 && data[i + 1] < 180 && data[i + 2] < 180) ink += 1;
+      }
+      return ink;
+    });
+    check(
+      'the sketch editor opens with the existing drawing on the sheet',
+      loadedInk > 500 && !(await page.getByTestId('submit-entry').isDisabled()),
+      String(loadedInk),
+    );
+    await page.getByRole('button', { name: 'Pen colour: Stamp red', exact: true }).click();
+    await dragOnCanvas(page, 0.78, 0.78, 0.9, 0.86);
+    await submitEntry(page);
     await waitForVerdict(page);
+    check(
+      'the edited drawing went to the jury as a valid sketch',
+      mock.chatCalls[mock.chatCalls.length - 1]?.body?.model === SKETCH_MODEL &&
+        mock.problems.length === 0,
+      mock.problems.join('; '),
+    );
     check('round 3 scores: Mira 60, Sam 87, Jo 43',
       (await page.getByTestId('score-p1').innerText()).startsWith('60') &&
         (await page.getByTestId('score-p2').innerText()).startsWith('87') &&
@@ -538,7 +613,7 @@ export async function runDesktopFlow(browser, baseUrl) {
     await page.getByTestId('next-round').click();
     await page.waitForSelector('[data-testid="handoff"]');
 
-    console.log('\n[2d] Round 4: pitch with a garbled first reply');
+    console.log('\n[2d] Round 4: pitch with a 402 and a garbled first reply');
     await beginTurn(page, 'Mira');
     await page.getByTestId('pitch-input').fill('Brew Later: a teapot that files your excuses for you.');
     await submitEntry(page);
@@ -547,9 +622,23 @@ export async function runDesktopFlow(browser, baseUrl) {
     await submitEntry(page);
     await beginTurn(page, 'Jo');
     await page.getByTestId('pitch-input').fill('Desk Vacuum: it eats crumbs and your to-do list.');
-    mock.garbleNextChat = true;
+    mock.failNextChat.push(402);
     await submitEntry(page);
+    await page.waitForSelector('[data-testid="judging-error"]', { timeout: 10000 });
+    const errorTitle = await page.locator('.judging-title').innerText();
+    check('a 402 from Pollinations shows a balance error', errorTitle === 'Balance too low', errorTitle);
+    check(
+      'the error screen promises that entries are kept',
+      (await page.locator('.error-note').innerText()).includes('3 entries'),
+    );
+    check(
+      'a balance error does not offer the safety edit buttons',
+      (await page.locator('[data-testid^="edit-entry-"]').count()) === 0,
+    );
+    mock.garbleNextChat = true;
+    await page.getByRole('button', { name: 'Ask the jury again' }).click();
     await waitForVerdict(page);
+    check('the retry after the balance error succeeds', (await page.locator('.verdict-card').count()) === 3);
     check(
       'round 4 scores: Mira 53, Sam 70, Jo 87',
       (await page.getByTestId('score-p1').innerText()).startsWith('53') &&
@@ -580,7 +669,11 @@ export async function runDesktopFlow(browser, baseUrl) {
     await page.getByTestId('play-again').click();
     await page.waitForSelector('[data-testid="handoff"]');
     check('play again starts a new round 1 with the same players', (await page.locator('.handoff-title').innerText()).includes('Mira'));
-    check('mock saw 6 chat requests (5 counted + 1 failed with 402)', mock.chatCalls.length === 6, String(mock.chatCalls.length));
+    check(
+      'mock saw 8 chat requests (5 counted + 2 safety refusals + 1 failed with 402)',
+      mock.chatCalls.length === 8,
+      String(mock.chatCalls.length),
+    );
     check('all mock request-shape checks passed', mock.problems.length === 0, mock.problems.join('; '));
     check('no uncaught page errors', consoleErrors.length === 0, consoleErrors.join(' | '));
     await context.close();
