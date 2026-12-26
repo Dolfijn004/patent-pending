@@ -31,6 +31,7 @@ interface JudgingProps {
   apiKey: string | null;
   models: TextModel[];
   onScored: (record: RoundRecord) => void;
+  onEditEntry: (playerId: string) => void;
   onQuit: () => void;
 }
 
@@ -47,6 +48,7 @@ export function Judging({
   apiKey,
   models,
   onScored,
+  onEditEntry,
   onQuit,
 }: JudgingProps) {
   const [attempt, setAttempt] = useState(0);
@@ -97,6 +99,7 @@ export function Judging({
 
   if (!running && error !== null) {
     const friendly = describeError(error);
+    const isSafetyRefusal = error instanceof PollinationsError && error.kind === 'policy';
     return (
       <section className="screen judging-screen" aria-labelledby="judging-error-title">
         <div className="screen-top">
@@ -117,6 +120,27 @@ export function Judging({
             All {entries.length} {entries.length === 1 ? 'entry' : 'entries'} for “{brief.title}”{' '}
             {entries.length === 1 ? 'is' : 'are'} still here. Nothing was lost.
           </p>
+          {isSafetyRefusal ? (
+            <div className="error-edit">
+              <p className="error-note">
+                Choose an entry to change, then send it back to the jury.
+              </p>
+              <ul className="entry-edit-list" aria-label="Entries that can be changed">
+                {players.map((player) => (
+                  <li key={player.id}>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-small"
+                      data-testid={`edit-entry-${player.id}`}
+                      onClick={() => onEditEntry(player.id)}
+                    >
+                      Change {player.name}'s {brief.kind === 'sketch' ? 'drawing' : 'pitch'}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           <div className="error-actions">
             <button
               type="button"

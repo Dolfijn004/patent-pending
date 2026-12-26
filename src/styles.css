@@ -1,8 +1,5 @@
 /* Patent Pending — a manila-folder patent office with stamp-red verdicts. */
 
-@import './styles-game.css';
-@import './styles-responsive.css';
-
 :root {
   --paper: #f2e7d0;
   --paper-2: #fbf6ea;
