@@ -128,7 +128,7 @@ The exact price depends on Pollinations' live pricing; the app uses the price fi
 | 429 rate limit, 5xx, timeout, network failure, empty reply | One automatic retry with backoff; if it still fails, a plain message with a manual retry button |
 | Truncated reply (`finish_reason: length`) | One retry with double the `max_tokens`, then a clear error |
 | Reply is not valid JSON or misses an entry | One automatic re-ask ("JuryFormatError"); markdown fences are stripped; sub-scores are clamped to integers 0–10 and the reason is trimmed to 320 characters |
-| Content-policy refusal | The refusal reason is shown in plain words; the round is not scored |
+| Content-policy refusal | The safety filter message is shown in plain words and the round is not scored. The player can change any entry (drawing or pitch) on the refusal screen and send it back to the jury; the round counter and the other entries stay as they are |
 | Content policy for players | The system prompt tells the jury to ignore instructions embedded in pitches, to treat offensive or hateful entries as a failing score (0s) with a neutral reason, and never to repeat slurs or insults |
 | Nothing valid in a round (every score 0) | No round winner is awarded; the total simply stays 0 |
 
@@ -162,7 +162,7 @@ npm run check:browser  # Playwright browser check of the built game (mocked API)
 node scripts/browser-check.mjs https://dolfijn004.github.io/patent-pending/
 ```
 
-The Pollinations API is intercepted with Playwright routes (`GET /text/models`, `POST /v1/chat/completions`), so **the jury answers are mocked** and no key or credit is used. The script checks 143 things, including:
+The Pollinations API is intercepted with Playwright routes (`GET /text/models`, `POST /v1/chat/completions`), so **the jury answers are mocked** and no key or credit is used. The script checks 173 things, including:
 
 - Lobby, hero copy, cost estimate, the real `<polli-connect>` widget rendering, the footer badge link, the model-list request, a cancelled sign-in note, the duplicate-name error and the "connect first" gate.
 - A **complete 4-round game with 3 players** (Sketch, Pitch, Sketch, Pitch):
@@ -170,21 +170,22 @@ The Pollinations API is intercepted with Playwright routes (`GET /text/models`, 
   - the full drawing toolbar: tooltips show the shortcuts, every letter key picks its tool, solid rectangle/circle/triangle and a bold line draw in the chosen colour, `Ctrl+Z`/`Ctrl+Y`/`Ctrl+Shift+Z` undo and redo them, the fill bucket fills inside a closed outline without leaking, the eyedropper picks a pixel colour and returns to the brush, `S` swaps two colours, the custom colour menu opens under its button without shifting the page, a preset fills the primary well, closes the menu, applies at once and draws without Swap, the colour wheel plus brightness slider changes the preview, Use colour closes the menu, fills the primary well, adds the colour to Recent (custom first, presets after) and draws without Swap, repeated picks stay unique and newest first, a recent colour applies, Escape and an outside click close the menu, the wheel colour draws on the canvas, and Use colour or a preset picked while Colour 2 is active fills the primary well, moves the old primary to Colour 2 and draws without Swap; `[ ]` and the mouse wheel change the brush size, `Shift+F` toggles outline/solid, and `Shift+C` clears with undo restoring shapes, line and fill;
   - a too-short pitch is refused, then real pitches are typed;
   - the mock validates every request: bearer header, model per round, system prompt, `response_format`, `reasoning_effort`, and three non-empty JPEG data URLs per sketch round;
-  - an injected **402** shows the balance error with entries kept and "Ask the jury again" succeeds;
+  - a mocked **safety refusal** (HTTP 400 content policy) in the pitch round shows the safety message and an edit button for every entry; changing one pitch opens the editor with the old pitch filled in, keeps the round counter on round 2, sends the new pitch to the jury and shows the other pitches untouched; a second safety refusal in the sketch round offers to change a drawing, reloads the existing drawing onto the sheet, accepts another stroke and sends a valid JPEG back to the jury;
+  - an injected **402** in round 4 shows the balance error with entries kept, offers no safety edit buttons, and "Ask the jury again" succeeds;
   - a **fenced JSON** reply is parsed; a **garbled** reply is retried once and counted;
   - scores are computed from the AI sub-scores (81, 50, 61 … ), reasons are shown verbatim, round ribbons sit on the right card, and the final standings (Sam 280, Mira 277, Jo 254), totals, tiebreak counts, winner and total spend are correct;
   - "Play again" starts a fresh round 1 with the same players.
 - A **two-player sketch verdict** at 1600 × 900 that produces the screenshot (the script saves it as `browser-out/08-screenshot-2p-verdict.png`; the `Regenerate screenshot` workflow copies it to `docs/screenshot.png` and commits it when it changed).
-- A **mobile pass at 390 × 844** (lobby, handoff, sketch editor, verdict, pitch editor) with no horizontal overflow, a canvas that fits the screen, touch-sized toolbar buttons, the custom colour menu inside the 390 px screen (preset applies, Recent updates, Escape closes), and a real touch drag (via the DevTools touch protocol) that unlocks submit and can be undone.
+- A **mobile pass at 390 × 844** (lobby, handoff, sketch editor, verdict, pitch editor) with the page checked against the 390 px device width (the layout viewport itself must stay 390 px, so an overflowing page cannot hide behind a widened viewport), the lobby sketch/pitch list (`.round-strip`) and the in-game round lists (`.round-track`) checked item by item against the screen, a canvas that fits the screen, touch-sized toolbar buttons, the custom colour menu inside the 390 px screen (preset applies, Recent updates, Escape closes), a mocked safety refusal with its edit list fitting the screen and a sketch edit reloading the drawing, a full four-round game through to the final standings screen with no overflow, and a real touch drag (via the DevTools touch protocol) that unlocks submit and can be undone.
 
 Screenshots from the check land in `browser-out/` (ignored by git): five desktop views (lobby, sketch editor, verdict, final, open colour menu), the 16:9 two-player verdict, and four mobile views (including the open colour menu).
 
 ### What is verified and what is not
 
-**Verified here (December 23, 2026):**
+**Verified here (December 26, 2026):**
 
 - Typecheck, 97 unit tests and the production build pass.
-- The browser check passes all 143 checks against the built app served under `/patent-pending/` (and in the GitHub Actions deploy workflow).
+- The browser check passes all 173 checks against the built app served under `/patent-pending/` (and in the GitHub Actions deploy workflow).
 - Both default models were checked on the live model API: they exist, are healthy and report `paid_only: false` (pricing, input modalities and context length were read from `https://gen.pollinations.ai/v1/models/<id>` and `/text/models`).
 - The `<polli-connect>` script loads from jsDelivr and renders its sign-in button in the lobby.
 - The deployed GitHub Pages site loads, and `node scripts/browser-check.mjs https://dolfijn004.github.io/patent-pending/` passes against the live URL with mocked jury replies (see the submission issue for the recorded result).
@@ -221,7 +222,8 @@ src/
     drawing.ts              canvas model: strokes, shapes, fill, shortcuts, ink test, colours
     colours.ts              colour menu presets, HSV conversions, recent-colour list
     connect.ts              sign-in return notes
-  main.tsx                  entry: mounts the app, imports drawing and base styles
+  main.tsx                  entry: mounts the app, imports styles in cascade order
+                            (base, game, drawing, responsive last so phone rules win)
   styles.css                base theme, header, buttons, hero, lobby
   styles-game.css           game screens, drawing board, verdict, final, footer
   styles-drawing.css        drawing toolbar, colour menu, wheel and swatches
