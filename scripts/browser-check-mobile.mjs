@@ -4,6 +4,7 @@ import {
   check,
   connectMock,
   drawRobot,
+  expectListFits,
   expectNoOverflow,
   installPollinationsMock,
   pngSize,
@@ -57,12 +58,14 @@ export async function runShowcaseAndMobile(browser, baseUrl) {
     await mobile.waitForSelector('.hero-title', { timeout: 20000 });
     await mobile.waitForSelector('polli-connect button', { timeout: 20000 });
     await expectNoOverflow(mobile, 'mobile lobby');
+    await expectListFits(mobile, 'lobby sketch and pitch list', '.round-strip');
     await screenshot(mobile, '05-mobile-lobby.png');
     await connectMock(mobile);
     await addPlayersAndStart(mobile, ['Mira', 'Sam']);
     await expectNoOverflow(mobile, 'mobile handoff');
     await beginTurn(mobile, 'Mira');
     await expectNoOverflow(mobile, 'mobile sketch editor');
+    await expectListFits(mobile, 'sketch editor round list', '.round-track');
     const mobileCanvas = await mobile.locator('[data-testid="draw-canvas"]').boundingBox();
     check('mobile canvas fits the viewport width', Boolean(mobileCanvas && mobileCanvas.width <= 390 && mobileCanvas.width > 250), JSON.stringify(mobileCanvas));
     check('mobile toolbar shows all eight tools', (await mobile.locator('.tool-tool').count()) === 8);
@@ -133,6 +136,25 @@ export async function runShowcaseAndMobile(browser, baseUrl) {
     await submitEntry(mobile);
     await beginTurn(mobile, 'Sam');
     await drawRobot(mobile, 1);
+    mobileMock.policyNextChat = true;
+    await submitEntry(mobile);
+    await mobile.waitForSelector('[data-testid="judging-error"]', { timeout: 10000 });
+    await expectNoOverflow(mobile, 'mobile safety refusal');
+    await expectListFits(mobile, 'safety refusal edit list', '.entry-edit-list');
+    check(
+      'mobile safety refusal offers an edit button per entry',
+      (await mobile.locator('[data-testid^="edit-entry-"]').count()) === 2 &&
+        (await mobile.getByTestId('edit-entry-p1').innerText()).trim() === "Change Mira's drawing",
+      await mobile.locator('.entry-edit-list').innerText().catch(() => 'no edit list'),
+    );
+    await mobile.getByTestId('edit-entry-p1').click();
+    await mobile.waitForSelector('[data-testid="handoff"]');
+    await beginTurn(mobile, 'Mira');
+    check(
+      'mobile sketch edit reloads the existing drawing',
+      !(await mobile.getByTestId('submit-entry').isDisabled()),
+    );
+    await drawRobot(mobile, 0);
     await submitEntry(mobile);
     await waitForVerdict(mobile);
     await expectNoOverflow(mobile, 'mobile verdict');
@@ -142,6 +164,34 @@ export async function runShowcaseAndMobile(browser, baseUrl) {
     await mobile.waitForSelector('[data-testid="handoff"]');
     await beginTurn(mobile, 'Mira');
     await expectNoOverflow(mobile, 'mobile pitch editor');
+    await expectListFits(mobile, 'pitch editor round list', '.round-track');
+    await mobile.getByTestId('pitch-input').fill('The Monday Muffler: one squirt and Mondays go quiet.');
+    await submitEntry(mobile);
+    await beginTurn(mobile, 'Sam');
+    await mobile.getByTestId('pitch-input').fill('Later-o-Matic: it presses snooze for the whole street.');
+    await submitEntry(mobile);
+    await waitForVerdict(mobile);
+    await mobile.getByTestId('next-round').click();
+    await mobile.waitForSelector('[data-testid="handoff"]');
+    for (const name of ['Mira', 'Sam']) {
+      await beginTurn(mobile, name);
+      await drawRobot(mobile, name === 'Sam' ? 1 : 0);
+      await submitEntry(mobile);
+    }
+    await waitForVerdict(mobile);
+    await mobile.getByTestId('next-round').click();
+    await mobile.waitForSelector('[data-testid="handoff"]');
+    await beginTurn(mobile, 'Mira');
+    await mobile.getByTestId('pitch-input').fill('Brew Later: a teapot that files your excuses for you.');
+    await submitEntry(mobile);
+    await beginTurn(mobile, 'Sam');
+    await mobile.getByTestId('pitch-input').fill('Socktopus: eight socks that never need a partner.');
+    await submitEntry(mobile);
+    await waitForVerdict(mobile);
+    await mobile.getByTestId('next-round').click();
+    await mobile.waitForSelector('[data-testid="final"]');
+    await expectNoOverflow(mobile, 'mobile final');
+    check('mobile final shows both standings', (await mobile.locator('.standing-row').count()) === 2);
     check('mobile mock had no problems', mobileMock.problems.length === 0, mobileMock.problems.join('; '));
     check('mobile had no page errors', mobileErrors.length === 0, mobileErrors.join(' | '));
     await mobileContext.close();
