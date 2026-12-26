@@ -178,6 +178,7 @@ async function installPollinationsMock(context) {
     chatCalls: [],
     replyCounts: { sketch: 0, pitch: 0 },
     failNextChat: [],
+    policyNextChat: false,
     garbleNextChat: false,
     problems: [],
     delay: { sketch: 450, pitch: 260 },
@@ -256,6 +257,12 @@ async function installPollinationsMock(context) {
       if (!kind) {
         mock.problems.push(`unexpected model ${body.model}`);
         return respond(404, { error: { message: 'Unknown model' } });
+      }
+
+      if (mock.policyNextChat) {
+        mock.policyNextChat = false;
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        return respond(400, { error: { message: 'Request blocked by content_policy_violation' } });
       }
 
       if (mock.failNextChat.length > 0) {
@@ -483,9 +490,40 @@ async function screenshot(page, name) {
   return file;
 }
 
-async function expectNoOverflow(page, label) {
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  check(`no horizontal overflow on ${label}`, overflow <= 1, `${overflow}px`);
+async function expectNoOverflow(page, label, maxWidth = 390) {
+  // Compare against the device width: on a phone the layout viewport can grow
+  // to fit overflowing content, so window.innerWidth alone hides the bug.
+  const sizes = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+  }));
+  check(
+    `no horizontal overflow on ${label}`,
+    sizes.scrollWidth <= maxWidth + 1 && Math.abs(sizes.innerWidth - maxWidth) <= 1,
+    `scrollWidth ${sizes.scrollWidth}px, innerWidth ${sizes.innerWidth}px, screen ${maxWidth}px`,
+  );
+}
+
+/** Every item of a horizontal list (and the list itself) must stay inside the screen. */
+async function expectListFits(page, label, selector, maxWidth = 390) {
+  const box = await page.locator(selector).first().boundingBox();
+  const items = await page.locator(`${selector} li`).evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const rect = node.getBoundingClientRect();
+      return { left: rect.left, right: rect.right };
+    }),
+  );
+  check(
+    `${label} fits inside the ${maxWidth}px screen`,
+    Boolean(
+      box &&
+        box.x >= -1 &&
+        box.x + box.width <= maxWidth + 1 &&
+        items.length > 0 &&
+        items.every((item) => item.left >= -1 && item.right <= maxWidth + 1),
+    ),
+    JSON.stringify({ box, items: items.map((item) => [Math.round(item.left), Math.round(item.right)]) }),
+  );
 }
 
 export {
@@ -513,5 +551,6 @@ export {
   pngSize,
   screenshot,
   expectNoOverflow,
+  expectListFits,
   installPollinationsMock,
 };
