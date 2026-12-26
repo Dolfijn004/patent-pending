@@ -46,6 +46,8 @@ export interface DrawBoardHandle {
 }
 
 interface DrawBoardProps {
+  /** Existing drawing to load onto the sheet (when changing an entry after a safety refusal). */
+  initialImage?: string;
   onInkChange?(hasInk: boolean): void;
 }
 
@@ -159,13 +161,14 @@ function ToolIcon({ id }: { id: ToolId }) {
  * the button tooltips.
  */
 export const DrawBoard = forwardRef<DrawBoardHandle, DrawBoardProps>(function DrawBoard(
-  { onInkChange },
+  { onInkChange, initialImage },
   ref,
 ) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const strokesRef = useRef<Stroke[]>([]);
   const redoRef = useRef<Stroke[]>([]);
   const activeRef = useRef<ActiveStroke | null>(null);
+  const baseImageRef = useRef<HTMLImageElement | null>(null);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [redoCount, setRedoCount] = useState(0);
   const [tool, setTool] = useState<ToolId>('brush');
@@ -181,15 +184,43 @@ export const DrawBoard = forwardRef<DrawBoardHandle, DrawBoardProps>(function Dr
   const colourMenuAnchorRef = useRef<HTMLDivElement>(null);
   const wheelButtonRef = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
-    const ctx = canvasRef.current?.getContext('2d');
-    if (ctx) drawStrokes(ctx, [], CANVAS_WIDTH, CANVAS_HEIGHT);
-  }, []);
-
   const redraw = useCallback((next: readonly Stroke[]) => {
     const ctx = canvasRef.current?.getContext('2d');
-    if (ctx) drawStrokes(ctx, next, CANVAS_WIDTH, CANVAS_HEIGHT);
+    if (!ctx) return;
+    drawStrokes(ctx, [], CANVAS_WIDTH, CANVAS_HEIGHT);
+    const base = baseImageRef.current;
+    if (base) ctx.drawImage(base, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    for (const stroke of next) drawStroke(ctx, stroke, CANVAS_WIDTH, CANVAS_HEIGHT);
   }, []);
+
+  useEffect(() => {
+    if (!initialImage) {
+      redraw([]);
+      return;
+    }
+    let cancelled = false;
+    const image = new Image();
+    image.onload = () => {
+      if (cancelled) return;
+      baseImageRef.current = image;
+      redraw(strokesRef.current);
+    };
+    image.src = initialImage;
+    return () => {
+      cancelled = true;
+    };
+  }, [initialImage, redraw]);
+
+  /** The loaded drawing counts as ink until a clear stroke wipes the sheet. */
+  const sheetInk = useCallback(
+    (list: readonly Stroke[]) =>
+      hasInk(
+        initialImage
+          ? [{ color: INK_COLORS[0].value, size: 1, points: [{ x: 0, y: 0 }] }, ...list]
+          : list,
+      ),
+    [initialImage],
+  );
 
   const commit = useCallback(
     (next: Stroke[], options?: { keepRedo?: boolean }) => {
@@ -197,9 +228,9 @@ export const DrawBoard = forwardRef<DrawBoardHandle, DrawBoardProps>(function Dr
       strokesRef.current = next;
       setStrokes(next);
       setRedoCount(redoRef.current.length);
-      onInkChange?.(hasInk(next));
+      onInkChange?.(sheetInk(next));
     },
-    [onInkChange],
+    [onInkChange, sheetInk],
   );
 
   const cancelActive = useCallback(() => {
@@ -213,11 +244,11 @@ export const DrawBoard = forwardRef<DrawBoardHandle, DrawBoardProps>(function Dr
     ref,
     () => ({
       exportJpeg() {
-        if (!hasInk(strokesRef.current)) return null;
+        if (!sheetInk(strokesRef.current)) return null;
         return canvasRef.current?.toDataURL('image/jpeg', 0.8) ?? null;
       },
     }),
-    [],
+    [sheetInk],
   );
 
   const selectTool = useCallback(
@@ -252,11 +283,11 @@ export const DrawBoard = forwardRef<DrawBoardHandle, DrawBoardProps>(function Dr
 
   const clear = useCallback(() => {
     cancelActive();
-    if (!hasInk(strokesRef.current)) return;
+    if (!sheetInk(strokesRef.current)) return;
     const next = [...strokesRef.current, clearStroke()];
     redraw(next);
     commit(next);
-  }, [cancelActive, commit, redraw]);
+  }, [cancelActive, commit, redraw, sheetInk]);
 
   const changeSize = useCallback((direction: 1 | -1) => {
     setSize((current) => sizeByStep(current, direction));
@@ -493,7 +524,7 @@ export const DrawBoard = forwardRef<DrawBoardHandle, DrawBoardProps>(function Dr
     commit(next);
   };
 
-  const inkPresent = hasInk(strokes);
+  const inkPresent = sheetInk(strokes);
 
   return (
     <div className="draw-board" data-testid="draw-board">
